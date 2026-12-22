@@ -490,9 +490,9 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       doc.lines = pakai.map((l) => barisBaru(l.item, bacaJumlah(barangAktif(s, l.item), l.text, { nolBoleh: true }), { alasan: l.reason }));
       await taruh(t, s, doc);
       const sisa = d.lines.filter((l) => !pakai.includes(l));
-      // baris yang tidak ikut tetap di draf, masih bertanda hitung ulang
-      const alasan = d.alasan.filter((a) => !pakai.some((l) => l.item === a.item));
-      if (sisa.length || alasan.length) await t.put('drafts', { id: placeId, key: newId(), lines: sisa, alasan }); else await t.del('drafts', placeId);
+      // Baris yang tidak ikut tetap di draf, masih bertanda hitung ulang.
+      // Alasan dari angka yang sudah dihapus tidak dibawa: itu milik hitungan yang baru saja selesai.
+      if (sisa.length) await t.put('drafts', { id: placeId, key: newId(), lines: sisa, alasan: [] }); else await t.del('drafts', placeId);
       return { hasil: { doc, sudah: false } };
     }),
 

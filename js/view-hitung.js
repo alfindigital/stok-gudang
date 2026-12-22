@@ -1,6 +1,6 @@
 // Hitung fisik. Kosong berarti belum dihitung. Angka sistem disembunyikan dulu.
 import { h, fill, button, link, hint, note, peringatan, actions, section, judul, field, teks, centang, dialog, table } from './ui.js';
-import { app, aksi, dalamDialog, hooks, jelaskan, pergi } from './ctx.js';
+import { app, aksi, dalamDialog, hooks, jelaskan, kunciKetikan } from './ctx.js';
 import { campuran, lengkap, bacaJumlah, tulisAngka } from './angka.js';
 import { saldoDi } from './buku.js';
 import { barisBasi, tandaGerak } from './repo.js';
@@ -9,18 +9,20 @@ import { cocokCari, TIPE } from './ekspor.js';
 import { tersimpan } from './view-catat.js';
 
 const layar = { q: '', sistem: false, tinjau: '', batas: 80 };
-const ketikan = new Map(); // isian yang belum masuk draf, per lokasi|barang: { v, mark }
-// ditulis seketika ke penyimpanan lokal: tab yang ditutup sebelum draf tersimpan tidak menghilangkannya
-const KUNCI = () => `stokgudang:ketikan${app.contoh ? ':contoh' : ''}`;
-let termuat = '';
+const ketikan = new Map(); // isian yang belum masuk draf, per lokasi|barang: { v, mark, dari: [isi draf yang dikenal halaman ini] }
+// Ditulis seketika ke penyimpanan lokal: tab yang ditutup sebelum draf tersimpan tidak menghilangkannya.
+// Selalu dibaca ulang dulu, karena tab lain bisa sudah mengubah atau membuangnya.
 function muatKetikan() {
-  if (termuat === KUNCI()) return;
-  termuat = KUNCI();
-  ketikan.clear();
-  try { for (const [k, x] of JSON.parse(localStorage.getItem(termuat) || '[]')) ketikan.set(k, x); } catch { /* bukan data penting */ }
+  try {
+    const isi = JSON.parse(localStorage.getItem(kunciKetikan()) || '[]');
+    ketikan.clear();
+    for (const [k, x] of isi) if (typeof x?.v === 'string') ketikan.set(k, x);
+  } catch { /* penyimpanan diblokir: pakai yang di memori */ }
 }
-function simpanKetikan() {
-  try { if (ketikan.size) localStorage.setItem(KUNCI(), JSON.stringify([...ketikan])); else localStorage.removeItem(KUNCI()); } catch { /* penyimpanan penuh */ }
+function ubahKetikan(fn) {
+  muatKetikan();
+  fn(ketikan);
+  try { if (ketikan.size) localStorage.setItem(kunciKetikan(), JSON.stringify([...ketikan])); else localStorage.removeItem(kunciKetikan()); } catch { /* penyimpanan penuh */ }
 }
 let antre = Promise.resolve(); // penyimpanan draf berurutan
 
@@ -50,17 +52,22 @@ export function viewHitung(s, [id]) {
   const info = h('p', { class: 'hint', role: 'status' });
   const basi = (l) => barisBasi(s, id, l);
 
-  const simpanBaris = (it, value, status) => {
+  const simpanBaris = (it, value, status, dikenal) => {
+    const k = `${id}|${it.id}`;
+    dikenal.push(value.trim());
+    ubahKetikan((m) => { if (m.has(k)) m.set(k, { ...m.get(k), dari: [...dikenal] }); });
     antre = antre.then(async () => {
       try {
         await app.repo.isiDraf(id, it.id, value);
-        if (ketikan.get(`${id}|${it.id}`)?.v === value) { ketikan.delete(`${id}|${it.id}`); simpanKetikan(); }
+        ubahKetikan((m) => { if (m.get(k)?.v === value) m.delete(k); });
         const t = String(value).trim();
         status.textContent = t ? `Tersimpan di draf: ${lengkap(it, bacaJumlah(it, t, { nolBoleh: true }).base)}` : 'Belum dihitung.';
         status.className = 'hint';
       } catch (err) {
         // angka lama tidak boleh tetap tampak sah: barisnya keluar dari draf sampai isiannya terbaca
         await app.repo.isiDraf(id, it.id, '').catch(() => {});
+        dikenal.push('');
+        ubahKetikan((m) => { if (m.has(k)) m.set(k, { ...m.get(k), dari: [...dikenal] }); });
         status.textContent = `${jelaskan(err)} Belum masuk draf.`;
         status.className = 'problem';
       }
@@ -72,8 +79,9 @@ export function viewHitung(s, [id]) {
     const l = isi.get(it.id);
     const k = `${id}|${it.id}`;
     const stale = l && basi(l);
-    const sisa = ketikanBerlaku(ketikan.get(k), tandaGerak(s, it.id, id));
-    if (ketikan.has(k) && sisa === null) { ketikan.delete(k); simpanKetikan(); }
+    const sisa = ketikanBerlaku(ketikan.get(k), tandaGerak(s, it.id, id), l?.text ?? '');
+    if (ketikan.has(k) && sisa === null) ubahKetikan((m) => m.delete(k));
+    const dikenal = [l?.text ?? ''];
     const status = h('p', { class: 'hint', 'aria-live': 'polite' }, sisa !== null ? 'Belum masuk draf.' : l ? `Tersimpan di draf: ${lengkap(it, l.base)}` : 'Belum dihitung.');
     const input = h('input', { id: `h-${it.id}`, type: 'text', autocomplete: 'off', maxlength: '80', inputmode: it.units.length ? 'text' : 'decimal', value: sisa ?? l?.text ?? '',
       placeholder: it.units.length ? `3 ${it.units[0].name} + 2 ${it.base}` : it.base, enterkeyhint: 'next' });
@@ -83,10 +91,10 @@ export function viewHitung(s, [id]) {
       clearTimeout(jeda);
       if (input.value === terakhir) return;
       terakhir = input.value;
-      simpanBaris(it, input.value, status).then(() => perbaruiSelisih());
+      simpanBaris(it, input.value, status, dikenal).then(() => perbaruiSelisih());
     };
     tunggu.add(kirim);
-    input.addEventListener('input', () => { ketikan.set(k, { v: input.value, mark: tandaGerak(s, it.id, id) }); simpanKetikan(); clearTimeout(jeda); jeda = setTimeout(kirim, 250); });
+    input.addEventListener('input', () => { ubahKetikan((m) => m.set(k, { v: input.value, mark: tandaGerak(s, it.id, id), dari: [...dikenal] })); clearTimeout(jeda); jeda = setTimeout(kirim, 250); });
     input.addEventListener('change', kirim);
     if (sisa !== null) jeda = setTimeout(kirim, 0);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kirim(); } });
@@ -134,7 +142,7 @@ export function viewHitung(s, [id]) {
     cari, daftar, info,
     actions(button('Lihat selisih', async () => { await antre; layar.tinjau = id; await hooks.render(); document.getElementById('selisih')?.scrollIntoView({ block: 'start' }); }, 'btn--primary btn--besar', { id: 'tinjau' }),
       d?.lines.length ? button('Buang draf', () => dialog('Buang draf hitung?', h('p', {}, `${d.lines.length} hasil hitung di ${p.name} akan dibuang. Stok tidak berubah.`),
-        [['Buang draf', () => dalamDialog(async () => { await app.repo.buangDraf(id); ketikan.clear(); simpanKetikan(); layar.tinjau = ''; await hooks.render(); }), 'btn--danger']]), '', { id: 'buang-draf' }) : null),
+        [['Buang draf', () => dalamDialog(async () => { await app.repo.buangDraf(id); ubahKetikan((m) => { for (const k of [...m.keys()]) if (k.startsWith(`${id}|`)) m.delete(k); }); layar.tinjau = ''; await hooks.render(); }), 'btn--danger']]), '', { id: 'buang-draf' }) : null),
     bagian,
   ];
 }

@@ -1,7 +1,7 @@
 // Membaca CSV impor menjadi rencana. Tiap baris bermasalah disebut dengan nomor barisnya. Murni.
 import { kunci, bacaTakaran, MENDUA } from './angka.js';
 import { susunBarang, bacaAngkaAtauGabung } from './barang.js';
-import { rapikan, uraiCsv, lepasJaga } from './teks.js';
+import { rapikan, uraiCsv, lepasJaga, MAKS_KOLOM } from './teks.js';
 import { BATAS } from './skema.js';
 import { KOLOM } from './ekspor.js';
 
@@ -14,15 +14,19 @@ const ANGKA = ['isi 2', 'isi 3', 'isi 4', 'batas minimum', 'jumlah'];
 
 // s: keadaan aplikasi sekarang. cara: '' (belum dipilih), 'ribuan', atau 'desimal'.
 export function rencanaImpor(teks, s, cara = '') {
-  const { rows, kutipTerbuka } = uraiCsv(teks);
+  const { rows, kutipTerbuka, henti } = uraiCsv(teks, MAKS_BARIS_CSV + 1);
   const gagal = (pesan) => ({ fatal: pesan });
+  const kebanyakan = `Terlalu banyak baris (paling banyak ${MAKS_BARIS_CSV.toLocaleString('id')}). Pecah berkasnya.`;
+  if (henti?.apa === 'baris') return gagal(kebanyakan);
+  if (henti?.apa === 'kolom') return gagal(`Baris ${henti.no} punya lebih dari ${MAKS_KOLOM} kolom. Pastikan ini berkas daftar barang.`);
+  if (henti) return gagal(henti.di ? `Tanda kutip yang dibuka di baris ${henti.no} sepertinya tidak ditutup. Perbaiki dulu berkasnya.` : `Isi satu kotak di baris ${henti.no} terlalu panjang. Pastikan ini berkas daftar barang.`);
   if (!rows.length) return gagal('Berkasnya kosong.');
   if (kutipTerbuka) return gagal(`Ada tanda kutip yang tidak ditutup, mulai baris ${kutipTerbuka}. Perbaiki dulu berkasnya.`);
   const judul = rows[0].sel.map((x) => kunci(x));
   for (const wajib of ['nama', 'satuan dasar']) if (!judul.includes(wajib)) return gagal(`Baris judul harus punya kolom "${wajib}". Unduh contoh berkas untuk melihat bentuknya.`);
   const kembar = judul.find((x, i) => x && judul.indexOf(x) !== i);
   if (kembar) return gagal(`Kolom "${kembar}" ada dua kali.`);
-  if (rows.length - 1 > MAKS_BARIS_CSV) return gagal(`Terlalu banyak baris (paling banyak ${MAKS_BARIS_CSV.toLocaleString('id')}). Pecah berkasnya.`);
+  if (rows.length - 1 > MAKS_BARIS_CSV) return gagal(kebanyakan);
   const peringatan = judul.filter((x) => x && !KOLOM.includes(x)).map((x) => `Kolom "${x}" tidak dikenal, isinya tidak dipakai.`);
   const data = rows.slice(1).map(({ no, sel }) => {
     const v = {};

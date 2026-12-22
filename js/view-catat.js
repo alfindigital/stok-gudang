@@ -36,8 +36,10 @@ export function isianTanggal(d, id = 'tanggal') {
 export function isianKembali(draf, id, label, bantuan) {
   const el = teks(id, draf, 'due', { type: 'date' });
   if (draf.due === '?') el.value = '';
-  const ulang = h('div', { class: 'actions', hidden: draf.due !== '?' }, button('Tanpa tanggal kembali', () => { draf.due = ''; el.value = ''; ulang.hidden = true; simpanIsian(); }, 'btn--small', { id: `${id}-kosong` }));
-  const catat = () => { if (el.validity.badInput) draf.due = '?'; ulang.hidden = draf.due !== '?'; simpanIsian(); };
+  const tandai = () => { if (draf.due === '?') el.dataset.setengah = '1'; else delete el.dataset.setengah; };
+  tandai();
+  const ulang = h('div', { class: 'actions', hidden: draf.due !== '?' }, button('Tanpa tanggal kembali', () => { draf.due = ''; el.value = ''; ulang.hidden = true; tandai(); simpanIsian(); }, 'btn--small', { id: `${id}-kosong` }));
+  const catat = () => { if (el.validity.badInput) draf.due = '?'; ulang.hidden = draf.due !== '?'; tandai(); simpanIsian(); };
   el.addEventListener('input', catat);
   el.addEventListener('change', catat);
   return h('div', {}, field(label, el, bantuan), ulang);
@@ -45,8 +47,8 @@ export function isianKembali(draf, id, label, bantuan) {
 // Tanggal setengah jadi atau kosong tidak pernah diam-diam menjadi hari ini.
 export function periksaTanggalLayar(wadah) {
   for (const el of wadah.querySelectorAll('input[type="date"]')) {
-    const pesan = masalahTanggal({ value: el.value, badInput: el.validity.badInput }, el.id === 'tanggal');
-    if (pesan) return { el, pesan: `${el.id === 'tanggal' ? 'Tanggal' : 'Tanggal kembali'}: ${pesan}` };
+    const pesan = masalahTanggal({ value: el.value, badInput: el.validity.badInput || el.dataset.setengah === '1' }, el.id === 'tanggal');
+    if (pesan) return { el, pesan: el.id === 'tanggal' ? pesan : pesan.replace(/^Tanggal(nya)?/, 'Tanggal kembali') };
   }
   return null;
 }

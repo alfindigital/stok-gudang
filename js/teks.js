@@ -22,10 +22,13 @@ export function bacaHuruf(bytes) {
 }
 // Koma atau titik koma (ditebak dari baris judul), kutip ganda, baris baru di dalam kutip.
 // Mengembalikan [{ no, sel }] dengan no = nomor baris di berkas tempat catatan itu mulai.
-export function uraiCsv(teks) {
+// Berhenti di awal kalau bentuknya tidak wajar, supaya berkas yang salah tidak membekukan halaman.
+export const MAKS_KOLOM = 100;
+export const MAKS_SEL = 10000;
+export function uraiCsv(teks, maksBaris = Infinity) {
   const s = teks.replace(/^\uFEFF/, '');
   let koma = 0, titik = 0, kutip = false;
-  for (const c of s) {
+  for (const c of s.slice(0, MAKS_KOLOM * MAKS_SEL)) {
     if (c === '"') kutip = !kutip;
     else if (!kutip && (c === '\n' || c === '\r')) break;
     else if (!kutip && c === ',') koma += 1;
@@ -41,6 +44,9 @@ export function uraiCsv(teks) {
   };
   for (let i = 0; i < s.length; i += 1) {
     const c = s[i];
+    if (isi.length > MAKS_SEL) return { rows: [], kutipTerbuka: 0, henti: { apa: 'sel', no: mulai, di } };
+    if (sel.length >= MAKS_KOLOM) return { rows: [], kutipTerbuka: 0, henti: { apa: 'kolom', no: mulai } };
+    if (out.length > maksBaris) return { rows: [], kutipTerbuka: 0, henti: { apa: 'baris', no: mulai } };
     if (di) {
       if (c === '"' && s[i + 1] === '"') { isi += '"'; i += 1; } else if (c === '"') di = false;
       else { if (c === '\n' || (c === '\r' && s[i + 1] !== '\n')) baris += 1; isi += c; }

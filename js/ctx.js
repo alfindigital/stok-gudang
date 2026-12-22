@@ -31,6 +31,14 @@ export function draf(nama, awal) {
 }
 export const gantiDraf = (nama, isi) => { isian[nama] = isi; simpanIsian(); return isi; };
 export const buangDraf = (nama) => { delete isian[nama]; simpanIsian(); };
+// ketikan hitung fisik yang belum masuk draf (js/view-hitung.js)
+export const kunciKetikan = () => `stokgudang:ketikan${app.contoh ? ':contoh' : ''}`;
+// Semua data diganti: isian lama tidak boleh menempel ke data yang baru.
+export function buangSemuaIsian() {
+  isian = {};
+  simpanIsian();
+  taruh(lokal, kunciKetikan(), '');
+}
 export const semuaDraf = () => Object.entries(isian);
 export { idBaru };
 
@@ -49,16 +57,17 @@ saluran?.addEventListener('message', (e) => {
   else if (e.data?.db === (app.contoh ? DB_CONTOH : DB_ASLI)) hooks.lain('data');
 });
 
+const bersihContoh = () => { taruh(sesiTab, `${FORM}:contoh`, ''); taruh(lokal, 'stokgudang:ketikan:contoh', ''); };
 export async function mulaiContoh() {
   const db = await openDb(DB_CONTOH);
   try { await isiContoh(createRepo({ db })); } finally { db.close(); }
-  taruh(sesiTab, `${FORM}:contoh`, '');
+  bersihContoh();
   taruh(lokal, MODE, 'contoh');
   await buka();
   saluran?.postMessage({ mode: true });
 }
 export async function tutupContoh() {
-  taruh(sesiTab, `${FORM}:contoh`, '');
+  bersihContoh();
   taruh(lokal, MODE, '');
   await buka();
   saluran?.postMessage({ mode: true });

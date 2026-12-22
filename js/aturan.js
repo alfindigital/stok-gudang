@@ -19,12 +19,13 @@ export function hitungUntukKiriman(docs, kirim, item) {
   const calon = docs.filter((d) => d.type === 'hitung' && !d.void && d.place === kirim.to && d.day >= kirim.day && d.lines.some((l) => l.item === item)).sort(urut);
   return calon.at(-1) || null;
 }
-// Pasangan barang|lokasi yang benar-benar berubah stoknya (baris yang sudah ikut hitung fisik saling meniadakan).
+// Pasangan barang|lokasi yang benar-benar berubah stoknya (yang datang 0 atau sudah ikut hitung fisik tidak mengubah saldo).
 export const pasanganBerubah = (doc, semua) => {
   if (doc.type !== 'terima') return semua;
-  return new Set(doc.lines.filter((l) => !l.hitung).map((l) => pasang(l.item, doc.place)));
+  return new Set(doc.lines.filter((l) => l.base && !l.hitung).map((l) => pasang(l.item, doc.place)));
 };
 
-// Ketikan hitung yang tersisa dari halaman yang ditutup: dipakai lagi hanya kalau barangnya belum bergerak.
-export const ketikanBerlaku = (x, mark) => (x && x.mark === mark ? x.v : null);
+// Ketikan hitung yang tersisa: dipakai lagi hanya kalau barangnya belum bergerak dan drafnya masih seperti yang dilihat
+// atau dikirim halaman ini (x.dari). Hitungan yang lebih baru dari tab lain selalu menang.
+export const ketikanBerlaku = (x, mark, teksDraf = '') => (x && x.mark === mark && x.v.trim() !== teksDraf && x.dari?.includes(teksDraf) ? x.v : null);
 export const tampilDiLokasi = (saldo, { lokasi, kosong, q }) => lokasi === 'semua' || saldo !== 0 || kosong || !!q.trim();

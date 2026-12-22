@@ -33,6 +33,15 @@ export const sentuhan = (doc) => new Set(gerak(doc).map((g) => pasang(g.item, g.
 
 const kartu = () => ({ titip: 0, jual: 0, kembali: 0, rusak: 0, selisih: 0, setor: 0, lot: [] });
 
+// Yang keluar dianggap mengurangi titipan paling lama lebih dulu.
+function kurangiLot(lot, n) {
+  for (const l of lot) {
+    if (n <= 0) return;
+    const ambil = Math.min(l.sisa, n);
+    l.sisa -= ambil; n -= ambil;
+  }
+}
+
 // places: Map id -> lokasi. Hasil: saldo, riwayat per pasangan, kartu titipan, di jalan, kurang di jalan.
 export function putar(docs, places) {
   const hidup = docs.filter((d) => !d.void).sort(urut);
@@ -42,6 +51,7 @@ export function putar(docs, places) {
   const titipan = new Map();
   const diterima = new Map(); // id pindah -> catatan terima
   const hitungTerakhir = new Map();
+  const semua = new Map(hidup.map((d) => [d.id, d]));
   const isGerai = (p) => places.get(p)?.type === 'titipan';
   const dapat = (m, k, buat) => m.get(k) || m.set(k, buat()).get(k);
   const tambahHutang = (k, d, n) => {
@@ -69,19 +79,15 @@ export function putar(docs, places) {
       if (d.type === 'hitung') hitungTerakhir.set(k, d);
       if (!isGerai(g.place)) continue;
       const t = dapat(titipan, k, kartu);
-      if (g.jenis === 'titip') { t.titip += delta; t.lot.push({ no: d.no, day: d.day, due: d.due || '', sisa: delta }); continue; }
+      if (g.jenis === 'titip') { t.titip += delta; t.lot.push({ no: d.no, day: d.day, due: (d.type === 'terima' ? semua.get(d.ref)?.due : d.due) || '', sisa: delta }); continue; }
       if (g.jenis === 'selisih') t.selisih += delta; else t[g.jenis] -= delta;
       if (g.jenis === 'jual') tambahHutang(k, d, -delta);
-      // yang keluar dianggap mengurangi titipan paling lama lebih dulu
-      // penyeimbang hitung fisik hanya memangkas titipan yang melebihi sisa, supaya titipan yang baru diterima tetap ada
-      let keluar = g.sudah ? t.lot.reduce((a, l) => a + l.sisa, 0) - Math.max(0, bal) : -delta;
-      for (const lot of t.lot) {
-        if (keluar <= 0) break;
-        const ambil = Math.min(lot.sisa, keluar);
-        lot.sisa -= ambil; keluar -= ambil;
-      }
+      // sudah ikut hitung fisik: kelebihannya dirapikan di akhir, sesudah hitungannya ikut diputar
+      if (!g.sudah) kurangiLot(t.lot, -delta);
     }
   }
+  // sisa titipan tidak pernah lebih banyak daripada barang yang tercatat di gerai
+  for (const [k, t] of titipan) kurangiLot(t.lot, t.lot.reduce((a, l) => a + l.sisa, 0) - Math.max(0, saldo.get(k) || 0));
   const jalan = []; // { doc, item, base }
   const kurang = new Map(); // item -> total kurang di jalan
   for (const d of hidup) {

@@ -1,6 +1,6 @@
 // Data: lokasi, cadangan, CSV, impor, tampilan, contoh, hapus.
 import { h, button, link, hint, note, peringatan, actions, section, judul, field, teks, pilih, radio, dialog, table, unduh } from './ui.js';
-import { app, aksi, dalamDialog, hooks, tema, draf, buangDraf, idBaru, mulaiContoh } from './ctx.js';
+import { app, aksi, dalamDialog, hooks, tema, draf, buangDraf, buangSemuaIsian, idBaru, mulaiContoh } from './ctx.js';
 import { bacaCadangan, BATAS } from './skema.js';
 import { csvStok, csvCatatan, csvKartu, csvJalan, csvContoh, TIPE } from './ekspor.js';
 import { rencanaImpor, MAKS_BERKAS_CSV } from './impor.js';
@@ -44,7 +44,7 @@ async function pulihkan(berkas) {
     h('p', { class: 'problem' }, 'Semua data yang sekarang ada di browser ini akan diganti, bukan digabung.'),
     rusak ? h('p', { class: 'note' }, `Berkas ini membawa ${rusak} catatan rusak yang tidak ikut dipulihkan. Stok yang terpengaruh akan ditandai "perlu hitung fisik".`) : null,
     actions(button('Unduh dulu cadangan data sekarang', () => aksi(unduhCadangan)))),
-  [['Ganti semua', () => dalamDialog(async () => { await app.repo.pulihkan(obj); hooks.kabar('Data dipulihkan.'); await hooks.render(); }), 'btn--danger']]);
+  [['Ganti semua', () => dalamDialog(async () => { await app.repo.pulihkan(obj); buangSemuaIsian(); hooks.kabar('Data dipulihkan.'); await hooks.render(); }), 'btn--danger']]);
 }
 
 function pilihBerkas(id, label, accept, fn) {
@@ -164,6 +164,7 @@ export function viewData(s) {
         [['Hapus semua', () => dalamDialog(async () => {
           if (f.kata.trim() !== 'HAPUS') tolak('Ketik HAPUS dengan huruf besar.');
           await app.repo.hapusSemua();
+          buangSemuaIsian();
           await hooks.render();
         }), 'btn--danger']]);
       }, 'btn--danger', { id: 'hapus-semua' }))),

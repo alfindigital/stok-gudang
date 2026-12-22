@@ -220,8 +220,93 @@ test('kunci formulir sama dengan isi beda ditolak di semua jenis', async () => {
   assert.equal((await hitung(45000)).sudah, true);
   await ditolak(hitung(44000), /sudah tersimpan/);
 });
-test('ketikan hitung yang belum sempat masuk draf hanya dipakai lagi kalau barangnya belum bergerak', () => {
-  assert.equal(ketikanBerlaku({ v: '12', mark: '1:0' }, '1:0'), '12');
-  assert.equal(ketikanBerlaku({ v: '12', mark: '1:0' }, '2:0'), null);
+test('ketikan hitung yang tersisa: kalah dari hitungan baru di tab lain, barang bergerak, atau draf yang sudah sama', () => {
+  const x = (v, ...dari) => ({ v, mark: '1:0', dari });
+  assert.equal(ketikanBerlaku(x('12', ''), '1:0', ''), '12');
+  assert.equal(ketikanBerlaku(x('12', ''), '2:0', ''), null, 'barangnya bergerak');
+  assert.equal(ketikanBerlaku(x('12 sa', ''), '1:0', '12'), null, 'tab lain sudah menghitung 12');
+  assert.equal(ketikanBerlaku(x('15', '', '1'), '1:0', '1'), '15', 'draf 1 berasal dari ketikan yang sama');
+  assert.equal(ketikanBerlaku(x('12 ', ''), '1:0', '12'), null, 'sudah masuk draf');
+  assert.equal(ketikanBerlaku({ v: '12', mark: '1:0' }, '1:0'), null, 'simpanan bentuk lama');
   assert.equal(ketikanBerlaku(undefined, '1:0'), null);
+});
+
+// ---------- putaran 2 ----------
+test('tanggal kembali ikut barang yang dikirim dulu lalu diterima, juga kalau sudah ikut hitung fisik', async () => {
+  // [cara, sebelumnya di gerai, hitungan, tanggal terima, jawaban, terjual sesudahnya] -> sisa yang lewat tanggal
+  for (const [mode, awal, hitungan, terima, ikut, jual, telat] of [
+    ['langsung', 0, '', 0, '', 0, 30], ['kirim', 0, '', 4, '', 0, 30], ['kirim', 0, '30', 7, 'ya', 0, 30], ['kirim', 0, '30', 4, 'ya', 0, 30],
+    ['kirim', 10, '40', 7, 'ya', 0, 30], ['kirim', 10, '35', 7, 'ya', 0, 30], ['kirim', 10, '35', 4, 'ya', 0, 30], ['kirim', 10, '5', 4, 'ya', 0, 5], ['kirim', 10, '5', 7, 'ya', 0, 5],
+    ['kirim', 10, '40', 7, 'ya', 20, 20], ['kirim', 10, '10', 7, 'belum', 0, 30],
+  ]) {
+    const x = await siapkan();
+    const g = await x.lokasi('Warung', 'titipan');
+    const s = await x.barang({ name: 'Semen' });
+    await x.catat('masuk', [[s, '100']], { day: t(1) });
+    if (awal) await x.catat('pindah', [[s, String(awal)]], { to: g.id, mode: 'langsung', day: t(2) });
+    const kirim = await x.catat('pindah', [[s, '30']], { to: g.id, mode, due: t(10), day: t(3) });
+    let h = null;
+    if (hitungan) {
+      x.keHari(t(5));
+      await x.repo.isiDraf(g.id, s.id, hitungan);
+      h = (await x.repo.simpanHitung(g.id, { key: (await x.s()).drafts.get(g.id).key, lihat: [{ item: s.id, base: Number(hitungan) * 1000 }] })).doc;
+      x.keHari(t(20));
+    }
+    if (terima) await x.repo.terima({ key: x.kunci(), ref: kirim.id, day: t(terima), lines: [{ text: '30', ikut, hitung: h?.id }] });
+    if (jual) await x.catat('lapor', [[s, String(jual), { aksi: 'jual' }]], { place: g.id, day: t(8) });
+    const b = await x.s();
+    const [c] = kartuTitipan(b.buku, b.places, t(20));
+    const ket = JSON.stringify([mode, awal, hitungan, terima, ikut, jual]);
+    assert.equal(c.telat.reduce((a, l) => a + l.sisa, 0), telat * 1000, ket);
+    assert.equal(c.due, t(10), ket);
+    assert.ok(c.lot.reduce((a, l) => a + l.sisa, 0) <= c.sisa, ket);
+    assert.equal(c.titip + c.selisih - c.jual - c.kembali - c.rusak, c.sisa, ket);
+  }
+});
+test('kiriman yang datang 0 boleh diterima dengan tanggal sebelum hitung fisik', async () => {
+  const x = await siapkan();
+  const g = await x.lokasi('Gudang');
+  const s = await x.barang({ name: 'Semen' });
+  await x.catat('masuk', [[s, '50']], { day: t(1) });
+  const kirim = await x.catat('pindah', [[s, '30']], { to: g.id, mode: 'kirim', day: t(3) });
+  await x.repo.isiDraf(g.id, s.id, '0');
+  const h = (await x.repo.simpanHitung(g.id, { key: (await x.s()).drafts.get(g.id).key, lihat: [{ item: s.id, base: 0 }] })).doc;
+  await x.repo.terima({ key: x.kunci(), ref: kirim.id, day: t(4), lines: [{ text: '0', alasan: 'hilang', ikut: 'ya', hitung: h.id }] });
+  assert.equal(await x.saldo(s, g), 0);
+  const b = await x.s();
+  assert.equal(b.buku.jalan.length, 0);
+  assert.equal(b.buku.kurang.get(s.id), 30000);
+});
+test('alasan dari angka yang dihapus tidak menempel ke hitungan berikutnya', async () => {
+  const x = await siapkan();
+  const a = await x.barang({ name: 'Semen' });
+  const b = await x.barang({ name: 'Pasir' });
+  await x.catat('masuk', [[a, '10'], [b, '10']]);
+  await x.repo.isiDraf('toko', a.id, '8');
+  await x.repo.alasanDraf('toko', a.id, 'tumpah');
+  await x.repo.isiDraf('toko', a.id, '');
+  await x.repo.isiDraf('toko', b.id, '10');
+  await x.repo.simpanHitung('toko', { key: (await x.s()).drafts.get('toko').key, lihat: [{ item: b.id, base: 10000 }] });
+  assert.equal((await x.s()).drafts.get('toko'), undefined);
+  await x.repo.isiDraf('toko', a.id, '7');
+  assert.equal((await x.s()).drafts.get('toko').lines[0].reason, '');
+});
+test('CSV berbentuk aneh ditolak cepat dengan pesan, tidak membekukan halaman', async () => {
+  const s = await (await siapkan()).s();
+  const judul = 'nama,satuan dasar,jumlah\n';
+  const kolom = (n) => 'nama,satuan dasar,' + Array.from({ length: n }, (_, i) => 'k' + i).join(',') + '\n';
+  for (const [teks, pola] of [
+    [kolom(3000) + 'a,kg\n'.repeat(60000), /lebih dari 100 kolom/],
+    [kolom(80000) + 'x,kg\n', /lebih dari 100 kolom/],
+    [judul + '"' + 'x'.repeat(20 * 1048576) + '",kg,1\n', /baris 2 sepertinya tidak ditutup/],
+    [judul + 'x'.repeat(20 * 1048576) + ',kg,1\n', /baris 2 terlalu panjang/],
+    ['x'.repeat(20 * 1048576), /baris 1 terlalu panjang/],
+    [judul + 'a,kg,1\n'.repeat(400000), /Terlalu banyak baris/],
+  ]) {
+    const mulai = performance.now();
+    assert.match(rencanaImpor(teks, s).fatal, pola);
+    assert.ok(performance.now() - mulai < 3000, `${pola} ${performance.now() - mulai}`);
+  }
+  // kolom kosong tambahan dari spreadsheet tetap boleh
+  assert.equal(rencanaImpor('nama,satuan dasar,jumlah' + ','.repeat(60) + '\nPasir,kg,5' + ','.repeat(60) + '\n', s).sah, 1);
 });
