@@ -27,7 +27,11 @@ function lugu(db) {
         if (d.mode === 'langsung') { ubah(ke, l.base); if (gerai(d.to)) tambah(titip, ke, l.base); }
         else tambah(jalan, l.item, l.base);
       }
-      if (d.type === 'terima') { ubah(k, l.base); if (gerai(d.place)) tambah(titip, k, l.base); tambah(jalan, l.item, -(l.base + l.kurang)); tambah(kurang, l.item, l.kurang); }
+      if (d.type === 'terima') {
+        ubah(k, l.base); if (gerai(d.place)) tambah(titip, k, l.base); tambah(jalan, l.item, -(l.base + l.kurang)); tambah(kurang, l.item, l.kurang);
+        // sudah ikut hitung fisik: dikurangi lagi sebagai selisih
+        if (l.hitung) { ubah(k, -l.base); if (gerai(d.place)) tambah(selisih, k, -l.base); }
+      }
       if (d.type === 'lapor') {
         ubah(k, -l.base);
         tambah({ jual, kembali, rusak }[l.aksi], k, l.base);
@@ -43,7 +47,7 @@ function lugu(db) {
   for (const h of semua.filter((d) => d.type === 'hitung')) {
     for (const d of semua.filter((q) => q.no > h.no && q.day < h.day && q.type !== 'setor')) {
       const tempatnya = [d.place, ...(d.type === 'lapor' || d.mode === 'langsung' ? [d.to] : [])];
-      assert.ok(!(tempatnya.includes(h.place) && d.lines.some((l) => h.lines.some((m) => m.item === l.item) && (d.place === h.place || d.type !== 'lapor' || l.aksi === 'kembali'))), `#${d.no} mendahului hitung #${h.no}`);
+      assert.ok(!(tempatnya.includes(h.place) && d.lines.some((l) => !l.hitung && h.lines.some((m) => m.item === l.item) && (d.place === h.place || d.type !== 'lapor' || l.aksi === 'kembali'))), `#${d.no} mendahului hitung #${h.no}`);
     }
   }
   return { saldo, jual, setor, titip, kembali, rusak, selisih, jalan, kurang };
@@ -84,14 +88,38 @@ test('operasi acak dicocokkan dengan pemeriksa lugu', { timeout: 120000 }, async
       const day = r() < 0.7 ? t(hari) : t(1 + Math.floor(r() * hari));
       const lines = () => [...new Set([pilih(items), pilih(items)])].map((i) => ({ item: i.id, text: String(1 + Math.floor(r() * 6)) }));
       const s = await x.s();
-      const op = pilih(['masuk', 'masuk', 'awal', 'keluar', 'keluar', 'rusak', 'pindah', 'pindah', 'pindah', 'terima', 'lapor', 'lapor', 'setor', 'setor', 'hitung', 'batal', 'batal', 'minta', 'setujui']);
+      const op = pilih(['masuk', 'masuk', 'awal', 'keluar', 'keluar', 'rusak', 'pindah', 'pindah', 'pindah', 'terima', 'terima', 'hitungTujuan', 'batalTerima', 'lapor', 'lapor', 'setor', 'setor', 'hitung', 'batal', 'batal', 'minta', 'setujui']);
       const sebelum = x.db.snapshot();
       try {
         if (['masuk', 'awal', 'keluar', 'rusak'].includes(op)) await x.repo.catat({ key: x.kunci(), type: op, place: pilih(tempat), day, lines: lines() });
         else if (op === 'pindah') await x.repo.catat({ key: x.kunci(), type: op, place: pilih(tempat), to: pilih(tempat), mode: pilih(['langsung', 'kirim']), day, lines: lines() });
         else if (op === 'terima') {
           const k = pilih(s.buku.jalan).doc;
-          await x.repo.terima({ key: x.kunci(), ref: k.id, day, lines: k.lines.map((l) => { const n = Math.floor(r() * (l.base / 1000 + 1)); return { text: String(r() < 0.6 ? l.base / 1000 : n), alasan: 'x' }; }) });
+          const day2 = r() < 0.5 ? t(hari) : day;
+          const isi = k.lines.map((l) => { const n = Math.floor(r() * (l.base / 1000 + 1)); return { text: String(r() < 0.6 ? l.base / 1000 : n), alasan: 'x' }; });
+          // hitungan yang wajib ditanyakan, dicari dari data mentah
+          const hitungan = k.lines.map((l) => [...x.db.data.get('docs').values()].filter((q) => q.type === 'hitung' && !q.void && q.place === k.to && q.day >= k.day && q.lines.some((m) => m.item === l.item))
+            .sort((p, q) => p.day.localeCompare(q.day) || p.no - q.no).at(-1));
+          if (hitungan.some(Boolean)) {
+            const snap = x.db.snapshot();
+            await assert.rejects(x.repo.terima({ key: x.kunci(), ref: k.id, day: day2, lines: isi }), /./);
+            assert.equal(x.db.snapshot(), snap, 'tanpa jawaban tidak boleh masuk');
+          }
+          isi.forEach((q, i) => { if (hitungan[i]) Object.assign(q, { hitung: hitungan[i].id, ikut: pilih(['ya', 'belum']) }); });
+          await x.repo.terima({ key: x.kunci(), ref: k.id, day: day2, lines: isi });
+          for (const [i, q] of isi.entries()) if (hitungan[i]) jumlah[`terima-${q.ikut}`] = (jumlah[`terima-${q.ikut}`] || 0) + 1;
+        } else if (op === 'hitungTujuan') {
+          const k = pilih(s.buku.jalan).doc;
+          for (const l of k.lines) await x.repo.isiDraf(k.to, l.item, String(Math.floor(r() * 12)));
+          const d = (await x.s()).drafts.get(k.to);
+          await x.repo.simpanHitung(k.to, { key: d.key, lihat: d.lines.map((l) => ({ item: l.item, base: l.base })) });
+        } else if (op === 'batalTerima') {
+          const d = pilih(s.docs.filter((q) => !q.void && q.type === 'terima'));
+          const dulu = d.lines.some((l) => l.hitung);
+          await x.repo.batal(d.id, 'acak');
+          const sesudah = await x.s();
+          assert.ok(sesudah.buku.jalan.some((j) => j.doc.id === d.ref), 'batal penerimaan mengembalikan ke di jalan');
+          if (dulu) jumlah.batalTerimaYa = (jumlah.batalTerimaYa || 0) + 1;
         } else if (op === 'lapor') await x.repo.catat({ key: x.kunci(), type: op, place: pilih([gr.id, gr2.id]), to: pilih(tempat), day, lines: lines().map((l) => ({ ...l, aksi: pilih(['jual', 'jual', 'kembali', 'rusak']) })) });
         else if (op === 'setor') await x.repo.setor({ key: x.kunci(), place: pilih([gr.id, gr2.id]), day, lines: lines() });
         else if (op === 'hitung') {
@@ -136,4 +164,5 @@ test('operasi acak dicocokkan dengan pemeriksa lugu', { timeout: 120000 }, async
     assert.deepEqual(ringkas(await y.s()), ringkas(s));
   }
   console.log('operasi yang berhasil:', JSON.stringify(jumlah));
+  for (const n of ['terima-ya', 'terima-belum', 'batalTerimaYa', 'hitungTujuan']) assert.ok(jumlah[n] > 5, `skenario ${n} kurang teruji: ${jumlah[n]}`);
 });

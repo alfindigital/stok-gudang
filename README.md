@@ -27,10 +27,14 @@ Aplikasi ini bukan pembukuan pajak dan tidak menghitung nilai persediaan.
 - Angka seperti "1.500" bisa berarti dua hal. Aplikasi menolaknya dan meminta ditulis jelas.
 - Isi satuan boleh diganti. Catatan lama tetap memakai isi saat dicatat.
 - Tanggal depan ditolak. Tanggal mundur boleh, kecuali lebih awal dari hitung fisik terakhir untuk barang dan lokasi itu.
+- Tanggal wajib diisi. Tanggal yang belum lengkap atau tidak ada di kalender ditolak, tidak diganti hari ini.
+- Lokasi tidak diisi sendiri kalau pilihannya lebih dari satu. Barang yang dikembalikan gerai hanya bisa masuk ke toko atau gudang.
+- **Terima kiriman sesudah hitung fisik.** Kalau tujuan sudah dihitung sejak barang dikirim, aplikasi bertanya apakah barangnya sudah ikut terhitung. Jawab "Ya" berarti stok tujuan tidak bertambah lagi. Selama penerimaan itu berlaku, hitungan yang dirujuk tidak bisa dibatalkan.
 - **Urutan pada tanggal yang sama** mengikuti urutan dimasukkan. Catatan yang dimasukkan sesudah hitung fisik, dengan tanggal hari hitung itu, berlaku sesudah hitungan.
 - Catatan tidak dihapus, hanya dibatalkan. Pembatalan ditolak kalau membuat stok minus atau sudah tertutup hitung fisik.
 - Di hitung fisik, isian kosong berarti belum dihitung, bukan 0. Barang yang bergerak sesudah dihitung harus dihitung ulang.
 - Barang di jalan tetap masuk total barang.
+- Di daftar Stok, saring lokasi menampilkan barang yang ada di sana. Yang kosong bisa dicari atau ditampilkan lewat kotak centang.
 - Tanggal kembali titipan dihitung dari yang paling lama dititip: terjual, kembali, dan rusak mengurangi titipan tertua lebih dulu.
 
 ## Telegram dan WhatsApp
@@ -46,6 +50,9 @@ Unduh cadangan (berkas .json) secara rutin dari menu Data. Berkas itu tidak diku
 Memulihkan cadangan mengganti semua data, bukan menggabung. Catatan yang rusak dipisahkan dan disebut, dan stok yang terpengaruh ditandai.
 
 Batasnya 3.000 barang, 20 lokasi, dan 60.000 baris catatan. Peringatan muncul sejak 90%.
+Impor CSV menerima sampai 60.000 baris. Berkas besar butuh beberapa detik, dan halaman memberi tanda sedang bekerja.
+
+Pengingat cadangan muncul sesudah 100 barang dan baris catatan baru, atau kalau ada perubahan dan cadangan terakhir lebih dari 7 hari.
 
 ## Menjalankan sendiri
 

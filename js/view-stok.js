@@ -7,8 +7,9 @@ import { cocokCari, namaLokasi, TIPE, kartuStok, csvKartu, teksBelanja } from '.
 import { namaBerkas } from './teks.js';
 import { tulisHari } from './tanggal.js';
 import { BATAS } from './skema.js';
+import { tampilDiLokasi } from './aturan.js';
 
-const saring = { q: '', lokasi: 'semua', batas: 60, arsip: false };
+const saring = { q: '', lokasi: 'semua', batas: 60, arsip: false, kosong: false };
 const curigaBarang = (s, id) => [...s.places.keys()].some((p) => s.curiga.has(pasang(id, p)));
 
 export function peringatanBatas(s) {
@@ -28,9 +29,11 @@ export function viewStok(s) {
   const daftar = h('ul', { class: 'daftar' });
   const info = h('p', { class: 'hint', role: 'status' });
   const lagi = h('div', { class: 'actions' });
+  const kosong = centang('tampil-kosong', 'Tampilkan yang kosong di lokasi ini', saring.kosong, (nyala) => { saring.kosong = nyala; saring.batas = 60; gambar(); });
   const gambar = () => {
+    kosong.hidden = saring.lokasi === 'semua';
     const cocok = semua.filter((i) => i.arch === saring.arsip && cocokCari(i, saring.q)
-      && (saring.lokasi === 'semua' || saldoDi(s.buku, i.id, saring.lokasi) || !i.arch));
+      && tampilDiLokasi(saring.lokasi === 'semua' ? 0 : saldoDi(s.buku, i.id, saring.lokasi), saring));
     fill(daftar, cocok.slice(0, saring.batas).map((it) => {
       const n = saring.lokasi === 'semua' ? totalBarang(s.buku, it.id, s.places) : saldoDi(s.buku, it.id, saring.lokasi);
       const milik = [...s.places.values()].filter((p) => p.type !== 'titipan').reduce((a, p) => a + saldoDi(s.buku, it.id, p.id), 0);
@@ -43,7 +46,7 @@ export function viewStok(s) {
           jalan && saring.lokasi === 'semua' ? h('span', { class: 'tanda' }, `${campuran(it, jalan)} di jalan`) : null),
         h('span', { class: 'jumlah' }, h('strong', {}, gabung), gabung === dasar ? null : h('small', {}, dasar))));
     }));
-    info.textContent = cocok.length ? (cocok.length > saring.batas ? `Tampil ${saring.batas} dari ${cocok.length}.` : '') : 'Tidak ada barang yang cocok.';
+    info.textContent = cocok.length ? (cocok.length > saring.batas ? `Tampil ${saring.batas} dari ${cocok.length}.` : '') : saring.lokasi !== 'semua' && !saring.q ? 'Tidak ada stok di lokasi ini.' : 'Tidak ada barang yang cocok.';
     fill(lagi, cocok.length > saring.batas ? button('Tampilkan lebih banyak', () => { saring.batas += 100; gambar(); }) : null);
   };
   const cari = teks('cari', saring, 'q', { type: 'search', placeholder: 'Nama, kode, atau pindai barcode', 'aria-label': 'Cari barang' });
@@ -60,6 +63,7 @@ export function viewStok(s) {
     ...peringatanBatas(s),
     h('div', { class: 'saringan' }, cari,
       pilih('saring-lokasi', saring, 'lokasi', [['semua', 'Total semua lokasi'], ...[...s.places.values()].filter((p) => !p.arch).map((p) => [p.id, p.name])], gambar, { 'aria-label': 'Tampilkan stok di' })),
+    kosong,
     actions(link(belanja ? `Daftar belanja (${belanja})` : 'Daftar belanja', '#/belanja', 'btn--small'),
       semua.some((i) => i.arch) ? button(saring.arsip ? 'Kembali ke barang aktif' : 'Lihat arsip', () => { saring.arsip = !saring.arsip; hooks.render(); }, 'btn--small', { id: 'arsip' }) : null),
     daftar, info, lagi,

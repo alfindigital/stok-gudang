@@ -5,7 +5,8 @@ import { campuran, lengkap, bacaJumlah } from './angka.js';
 import { kartuTitipan, saldoDi } from './buku.js';
 import { namaBarang, namaLokasi } from './ekspor.js';
 import { tulisHari } from './tanggal.js';
-import { opsiLokasi, awalCatat, isianTanggal, formulir, tersimpan } from './view-catat.js';
+import { opsiLokasi, awalCatat, isianTanggal, hariIsian, formulir, tersimpan } from './view-catat.js';
+import { lokasiKembali } from './aturan.js';
 
 export function viewTitipan(s) {
   const gerai = [...s.places.values()].filter((p) => p.type === 'titipan' && !p.arch);
@@ -51,14 +52,14 @@ export function viewLapor(s, [id]) {
   const d = draf(nama, () => ({ key: idBaru(), day: '', to: '', note: '', nilai: {} }));
   const barang = [...s.items.values()].filter((i) => saldoDi(s.buku, i.id, id) || Object.values(d.nilai[i.id] || {}).some(Boolean));
   if (!barang.length) return [judul(`Laporan ${p.name}`), note('Tidak ada sisa barang di gerai ini.'), link('Ke Titipan', '#/titipan', 'btn--primary')];
-  const lokasi = opsiLokasi(s, (q) => q.id !== id);
-  if (!d.to && !d.toDipilih) d.to = lokasi[0]?.[0] || '';
+  // tanpa bawaan: barang yang kembali tidak boleh diam-diam masuk ke lokasi yang tidak dipilih
+  const lokasi = lokasiKembali([...s.places.values()]).map((q) => [q.id, q.name]);
   return [
     judul(`Laporan ${p.name}`),
     hint('Isi yang ada saja. Kotak kosong tidak dicatat.'),
     formulir(async () => {
       const lines = Object.entries(d.nilai).flatMap(([item, v]) => AKSI.filter(([a]) => String(v[a] || '').trim()).map(([aksi]) => ({ item, aksi, text: v[aksi] })));
-      const hasil = await app.repo.catat({ key: d.key, type: 'lapor', day: d.day, note: d.note, place: id, to: d.to, lines });
+      const hasil = await app.repo.catat({ key: d.key, type: 'lapor', day: hariIsian(d), note: d.note, place: id, to: d.to, lines });
       buangDraf(nama);
       tersimpan(hasil);
     }, 'Simpan laporan',
@@ -67,7 +68,7 @@ export function viewLapor(s, [id]) {
       return h('fieldset', {}, h('legend', {}, it.name), h('p', { class: 'hint' }, `Sisa di gerai ${lengkap(it, saldoDi(s.buku, it.id, id))}`),
         h('div', { class: 'tiga' }, AKSI.map(([a, label]) => field(label, teks(`l-${a}-${it.id}`, v, a, { maxlength: '60', 'aria-label': `${label} ${it.name}` })))));
     }),
-    field('Yang dikembalikan masuk ke', pilih('kembali-ke', d, 'to', lokasi, () => { d.toDipilih = true; })),
+    field('Yang dikembalikan masuk ke', pilih('kembali-ke', d, 'to', lokasi)),
     isianTanggal(d),
     field('Keterangan (boleh kosong)', teks('ket', d, 'note', { maxlength: '200' }))),
     actions(button('Buang isian ini', () => { buangDraf(nama); pergi('#/titipan'); }, 'btn--small', { id: 'buang-isian' })),
@@ -86,7 +87,7 @@ export function viewSetor(s, [id]) {
     hint('Catat jumlah barang terjual yang sudah disetor gerai. Bukan jumlah uang.'),
     formulir(async () => {
       const lines = Object.entries(d.jml).filter(([, v]) => String(v).trim()).map(([item, text]) => ({ item, text }));
-      const hasil = await app.repo.setor({ key: d.key, place: id, day: d.day, note: d.note, lines });
+      const hasil = await app.repo.setor({ key: d.key, place: id, day: hariIsian(d), note: d.note, lines });
       buangDraf(nama);
       tersimpan(hasil);
     }, 'Simpan setoran',

@@ -59,7 +59,7 @@ input[type="file"] { padding: 9px 8px; }
 .centang, .field label.centang { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .hint { color: var(--muted); font-size: .9rem; }
 .note { padding: 8px 10px; border-radius: 6px; background: var(--note-bg); }
-.note a { display: inline-block; min-height: 44px; padding-top: 11px; }
+.note a, .hint a { display: inline-block; min-height: 44px; padding-top: 11px; }
 .problem { padding: 8px 10px; border-radius: 6px; border-left: 6px solid var(--bad); background: var(--bad-bg); color: var(--ink); }
 fieldset { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
 legend { font-weight: 700; padding: 0 4px; }
@@ -84,6 +84,11 @@ summary { min-height: 48px; display: flex; align-items: center; font-weight: 700
 .jumlah { flex: 0 1 45%; text-align: right; font-variant-numeric: tabular-nums; }
 .jumlah strong { font: 700 1.1rem var(--judul); }
 .batal .nama strong { text-decoration: line-through; }
+/* nama panjang tanpa spasi tidak boleh mendorong kolom jumlah keluar layar */
+h1, h2, h3, legend, .nama, .baris__kepala strong, .rinci span, .hitung label, .field label, .lokasi > span, .btn--saran { overflow-wrap: anywhere; min-width: 0; }
+td:first-child { overflow-wrap: anywhere; }
+.tanya-hitung legend { float: left; width: 100%; padding: 0; font-weight: 700; }
+.tanya-hitung legend + * { clear: both; }
 .tanda { display: inline-block !important; margin: 2px 6px 0 0; padding: 0 6px; border: 1px solid var(--ink); border-radius: 3px; font-size: .8rem; font-weight: 700; }
 .tanda--kurang { border-color: var(--bad); color: var(--bad); }
 .kartu-baris, .hitung, .baris > li { padding: 8px 10px; }

@@ -46,12 +46,12 @@ export function csvJalan(s) {
     ...s.buku.jalan.map((j) => [j.doc.no, j.doc.day, namaLokasi(s, j.doc.place), namaLokasi(s, j.doc.to), s.items.get(j.item)?.code, namaBarang(s, j.item), angka(j.base), s.items.get(j.item)?.base])]);
 }
 export function csvCatatan(s) {
-  const rows = [['nomor', 'tanggal', 'jenis', 'lokasi', 'tujuan', 'kode', 'nama', 'jumlah diketik', 'jumlah satuan dasar', 'satuan dasar', 'kurang di jalan', 'alasan', 'keterangan baris', 'keterangan', 'batal', 'alasan batal']];
+  const rows = [['nomor', 'tanggal', 'jenis', 'lokasi', 'tujuan', 'kode', 'nama', 'jumlah diketik', 'jumlah satuan dasar', 'satuan dasar', 'kurang di jalan', 'alasan', 'keterangan baris', 'keterangan', 'batal', 'alasan batal', 'sudah ikut hitung fisik']];
   for (const d of s.docs) {
     for (const l of d.lines) {
       const it = s.items.get(l.item);
       rows.push([d.no, d.day, d.type === 'lapor' ? `lapor ${l.aksi}` : d.type, namaLokasi(s, d.place), d.to ? namaLokasi(s, d.to) : '', it?.code, it?.name, tulisParts(l.parts), angka(l.base), it?.base,
-        l.kurang ? angka(l.kurang) : '', l.alasan, l.ket, d.note, d.void ? 'ya' : '', d.void?.reason]);
+        l.kurang ? angka(l.kurang) : '', l.alasan, l.ket, d.note, d.void ? 'ya' : '', d.void?.reason, l.hitung ? noHitung(s, l.hitung) : '']);
     }
   }
   return csv(rows);
@@ -63,9 +63,10 @@ export function ketKartu(s, d, placeId) {
   if (d.type === 'lapor') k = d.place === placeId ? 'Laporan gerai' : `Kembali dari ${namaLokasi(s, d.place)}`;
   return d.note ? `${k}: ${d.note}` : k;
 }
+export const noHitung = (s, id) => s.docs.find((d) => d.id === id)?.no || '?';
 // Baris kartu stok satu barang di satu lokasi.
 export const kartuStok = (s, item, place) => (s.buku.riwayat.get(pasang(item, place)) || []).map((r) => ({
-  day: r.day, no: r.no, id: r.doc.id, ket: ketKartu(s, r.doc, place), masuk: r.delta > 0 ? r.delta : 0, keluar: r.delta < 0 ? -r.delta : 0, saldo: r.bal, hitung: r.doc.type === 'hitung',
+  day: r.day, no: r.no, id: r.doc.id, ket: r.sudah ? `Sudah ikut hitung fisik #${noHitung(s, r.sudah)}` : ketKartu(s, r.doc, place), masuk: r.delta > 0 ? r.delta : 0, keluar: r.delta < 0 ? -r.delta : 0, saldo: r.bal, hitung: r.doc.type === 'hitung',
 }));
 export function csvKartu(s, pasangan) {
   const rows = [['kode', 'nama', 'lokasi', 'tanggal', 'nomor', 'keterangan', 'masuk', 'keluar', 'saldo', 'satuan dasar']];

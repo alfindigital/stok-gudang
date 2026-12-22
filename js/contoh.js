@@ -18,7 +18,7 @@ export async function isiContoh(repo) {
   await catat('keluar', 'toko', [[semen, '7 sak + 15 kg'], [paku, '8 kg'], [cat, '7'], [kabel, '23 meter']], { mundur: -6 });
   await catat('pindah', gudang.id, [[cat, '3 dus']], { mundur: -5, to: gerai.id, mode: 'langsung', due: geserHari(hari, -1) });
   await catat('lapor', gerai.id, [[cat, '5', { aksi: 'jual' }], [cat, '1', { aksi: 'rusak' }]], { mundur: -2 });
-  await repo.setor({ key: 'contoh-setor', place: gerai.id, lines: [{ item: cat.id, text: '3' }] });
+  await repo.setor({ key: 'contoh-setor', day: hari, place: gerai.id, lines: [{ item: cat.id, text: '3' }] });
   await catat('pindah', gudang.id, [[semen, '10 sak']], { mundur: -1, to: 'toko', mode: 'kirim' });
   await repo.minta({ key: 'contoh-minta', from: 'toko', to: gudang.id, lines: [{ item: paku.id, text: '1 dus' }] });
 }

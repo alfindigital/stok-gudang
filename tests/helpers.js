@@ -10,6 +10,11 @@ export async function siapkan(db = memDb(), mulai = t(20)) {
   let n = 0;
   const repo = createRepo({ db, now: () => sekarang, newId: () => `id${(n += 1)}x${Math.random().toString(36).slice(2, 8)}` });
   await repo.mulai();
+  // tes yang tidak mempersoalkan tanggal memakai hari ini; day: '' atau day: undefined tetap diteruskan apa adanya
+  for (const nama of ['catat', 'terima', 'setor']) {
+    const asli = repo[nama];
+    repo[nama] = (f) => asli({ day: repo.hariIni(), ...f });
+  }
   let k = 0;
   const kunci = () => `k${(k += 1)}-${Math.random().toString(36).slice(2, 10)}`;
   const x = {

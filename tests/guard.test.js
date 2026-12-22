@@ -8,7 +8,7 @@ const read = (p) => readFileSync(new URL(p, root), 'utf8');
 const list = (dir) => readdirSync(new URL(`${dir}/`, root)).map((f) => `${dir}/${f}`);
 const js = list('js');
 const all = [...js, ...list('css'), ...list('tests'), ...list('tools'), 'index.html', 'sw.js', 'manifest.webmanifest', '_headers', 'README.md', 'package.json', 'LICENSE'];
-const LOGIC = ['angka', 'tanggal', 'teks', 'barang', 'buku', 'skema', 'repo', 'ekspor', 'impor', 'tempel', 'db'];
+const LOGIC = ['aturan', 'angka', 'tanggal', 'teks', 'barang', 'buku', 'skema', 'repo', 'ekspor', 'impor', 'tempel', 'db'];
 
 test('tidak ada innerHTML, eval, penulisan HTML mentah, atau atribut style', () => {
   for (const f of js) assert.doesNotMatch(read(f), /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|document\.write|\beval\(|new Function|[{,]\s*style:|setAttribute\(['"]style|\.style\b/, f);

@@ -1,7 +1,7 @@
 // Permintaan antar cabang. Tidak tersambung ke Telegram atau WhatsApp.
 import { h, button, link, hint, note, actions, section, judul, field, teks, pilih, dialog } from './ui.js';
 import { app, dalamDialog, hooks, draf, buangDraf, idBaru, simpanIsian } from './ctx.js';
-import { isiJumlah, tulisParts } from './angka.js';
+import { isiUlang, tulisParts, tulisDasar, lengkap, bacaJumlah } from './angka.js';
 import { namaLokasi, namaBarang } from './ekspor.js';
 import { tulisHari } from './tanggal.js';
 import { statusMinta } from './repo.js';
@@ -18,10 +18,20 @@ function kartuMinta(s, r) {
   const kirim = s.docs.find((d) => d.id === r.ship);
   const isi = r.lines.map((l) => `${namaBarang(s, l.item)} ${tulisParts(l.parts)}`).join(', ');
   const setujui = () => {
-    const f = { key: idBaru(), lines: r.lines.map((l) => ({ text: isiJumlah(l.parts) })) };
+    const f = { key: idBaru(), lines: r.lines.map((l) => ({ text: s.items.has(l.item) ? isiUlang(s.items.get(l.item), l.parts, l.base) : '' })) };
     dialog(`Setujui permintaan #${r.no}`, h('div', {},
       h('p', {}, `Dikirim dari ${namaLokasi(s, r.to)} ke ${namaLokasi(s, r.from)}. Jumlah boleh dikurangi. Tulis 0 kalau tidak dikirim.`),
-      r.lines.map((l, i) => field(namaBarang(s, l.item), teks(`setuju-${i}`, f.lines[i], 'text', { maxlength: '80' })))),
+      r.lines.map((l, i) => {
+        const it = s.items.get(l.item);
+        const kirimnya = h('p', { class: 'hint', 'aria-live': 'polite' });
+        const kotakJml = teks(`setuju-${i}`, f.lines[i], 'text', { maxlength: '80' });
+        const hitung = () => {
+          try { kirimnya.textContent = `Akan dikirim: ${lengkap(it, bacaJumlah(it, f.lines[i].text, { nolBoleh: true }).base)}`; } catch (err) { kirimnya.textContent = err.message; }
+        };
+        kotakJml.addEventListener('input', hitung);
+        if (it) hitung();
+        return h('div', {}, field(namaBarang(s, l.item), kotakJml), it ? h('p', { class: 'hint' }, `Diminta ${tulisDasar(it, l.base)} (ditulis ${tulisParts(l.parts)})`) : null, kirimnya);
+      })),
     [['Setujui dan kirim', () => dalamDialog(async () => { await app.repo.setujui(r.id, f); hooks.kabar('Disetujui. Barangnya sekarang di jalan.'); await hooks.render(); })]]);
   };
   const tolakkan = () => {

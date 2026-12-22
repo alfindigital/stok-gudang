@@ -1,24 +1,54 @@
 // Halaman Catat: pilih jenis, formulir, paket hadiah, rincian catatan, terima kiriman.
 import { h, fill, button, link, hint, note, peringatan, actions, section, judul, field, teks, pilih, radio, dialog, table } from './ui.js';
 import { app, aksi, dalamDialog, hooks, draf, gantiDraf, buangDraf, semuaDraf, idBaru, pergi, simpanIsian } from './ctx.js';
-import { campuran, lengkap, tulisParts, isiJumlah, tolak } from './angka.js';
-import { JUDUL, judulCatatan, namaLokasi, namaBarang } from './ekspor.js';
+import { campuran, lengkap, tulisParts, isiUlang, tolak } from './angka.js';
+import { JUDUL, judulCatatan, namaLokasi, namaBarang, noHitung } from './ekspor.js';
+import { lokasiBawaan, masalahTanggal, hitungUntukKiriman } from './aturan.js';
 import { tulisHari } from './tanggal.js';
 import { daftarBaris, lihatBasis } from './baris.js';
 import { cetakBeritaAcara, cetakLabel, cetakPaket } from './cetak.js';
 
 export const lokasiAktif = (s) => [...s.places.values()].filter((p) => !p.arch);
 export const opsiLokasi = (s, filter = () => true) => lokasiAktif(s).filter(filter).map((p) => [p.id, p.type === 'titipan' ? `${p.name} (gerai)` : p.name]);
-const lokasiAwal = (s) => (lokasiAktif(s).find((p) => p.type === 'toko') || lokasiAktif(s)[0])?.id || '';
+const lokasiAwal = (s) => lokasiBawaan(lokasiAktif(s));
 export const awalCatat = () => ({ key: idBaru(), day: '', note: '', place: '', to: '', mode: '', due: '', lines: [] });
 
-// Tanggal kosong di draf berarti "hari ini saat disimpan", jadi lewat tengah malam tetap benar.
+// Tanggal di draf: '' = "hari ini" (mengikuti saat disimpan), '?' = dikosongkan atau belum lengkap, selain itu pilihan pengguna.
+export const hariIsian = (d) => d.day || app.repo.hariIni();
 export function isianTanggal(d, id = 'tanggal') {
   const hari = app.repo.hariIni();
-  const el = h('input', { id, type: 'date', max: hari, value: d.day || hari });
+  const el = h('input', { id, type: 'date', max: hari, value: d.day === '?' ? '' : d.day || hari });
+  const ulang = h('div', { class: 'actions', hidden: d.day !== '?' }, button('Pakai tanggal hari ini', () => {
+    d.day = ''; el.value = app.repo.hariIni(); el.dataset.ikut = '1'; ulang.hidden = true; simpanIsian(); el.dispatchEvent(new Event('change'));
+  }, 'btn--small', { id: `${id}-hari-ini` }));
   if (!d.day) el.dataset.ikut = '1';
-  el.addEventListener('change', () => { d.day = el.value === app.repo.hariIni() ? '' : el.value; if (d.day) delete el.dataset.ikut; else el.dataset.ikut = '1'; simpanIsian(); });
-  return field('Tanggal', el);
+  const catat = () => {
+    d.day = el.validity.badInput || !el.value ? '?' : el.value === app.repo.hariIni() ? '' : el.value;
+    ulang.hidden = d.day !== '?';
+    if (d.day) delete el.dataset.ikut; else el.dataset.ikut = '1';
+    simpanIsian();
+  };
+  el.addEventListener('input', catat);
+  el.addEventListener('change', catat);
+  return h('div', {}, field('Tanggal', el), ulang);
+}
+// Tanggal yang boleh kosong tetapi tidak boleh setengah jadi.
+export function isianKembali(draf, id, label, bantuan) {
+  const el = teks(id, draf, 'due', { type: 'date' });
+  if (draf.due === '?') el.value = '';
+  const ulang = h('div', { class: 'actions', hidden: draf.due !== '?' }, button('Tanpa tanggal kembali', () => { draf.due = ''; el.value = ''; ulang.hidden = true; simpanIsian(); }, 'btn--small', { id: `${id}-kosong` }));
+  const catat = () => { if (el.validity.badInput) draf.due = '?'; ulang.hidden = draf.due !== '?'; simpanIsian(); };
+  el.addEventListener('input', catat);
+  el.addEventListener('change', catat);
+  return h('div', {}, field(label, el, bantuan), ulang);
+}
+// Tanggal setengah jadi atau kosong tidak pernah diam-diam menjadi hari ini.
+export function periksaTanggalLayar(wadah) {
+  for (const el of wadah.querySelectorAll('input[type="date"]')) {
+    const pesan = masalahTanggal({ value: el.value, badInput: el.validity.badInput }, el.id === 'tanggal');
+    if (pesan) return { el, pesan: `${el.id === 'tanggal' ? 'Tanggal' : 'Tanggal kembali'}: ${pesan}` };
+  }
+  return null;
 }
 
 // Formulir dengan satu tombol simpan yang tidak bisa jalan dua kali.
@@ -31,6 +61,15 @@ export function formulir(kirim, label, ...isi) {
     if (sibuk) return;
     sibuk = true;
     pesan.hidden = true;
+    const salah = periksaTanggalLayar(e.target);
+    if (salah) {
+      pesan.textContent = salah.pesan;
+      pesan.hidden = false;
+      salah.el.focus();
+      salah.el.scrollIntoView({ block: 'center' });
+      sibuk = false;
+      return;
+    }
     // lewat tengah malam: yang tersimpan tidak boleh beda dari tanggal yang terlihat
     const tgl = e.target.querySelector('input[type="date"][data-ikut]');
     const hari = app.repo.hariIni();
@@ -103,7 +142,7 @@ export function viewForm(s, [type, itemId]) {
   if (!d.place && !d.placeDipilih) d.place = lokasiAwal(s);
   const tujuanGerai = s.places.get(d.to)?.type === 'titipan';
   const kirim = async () => {
-    const hasil = await app.repo.catat({ key: d.key, type, day: d.day, note: d.note, place: d.place, to: d.to, mode: d.mode, due: tujuanGerai ? d.due : '',
+    const hasil = await app.repo.catat({ key: d.key, type, day: hariIsian(d), note: d.note, place: d.place, to: d.to, mode: d.mode, due: tujuanGerai ? d.due : '',
       lines: d.lines.map((l) => ({ ...l, lihat: s.items.has(l.item) ? lihatBasis(s.items.get(l.item), l.text) : undefined })) });
     buangDraf(nama);
     tersimpan(hasil);
@@ -115,7 +154,7 @@ export function viewForm(s, [type, itemId]) {
       type === 'pindah' ? field('Ke', pilih('tujuan', d, 'to', opsiLokasi(s, (p) => p.id !== d.place), () => hooks.render())) : null,
       type === 'pindah' && lokasiAktif(s).length < 2 ? note('Baru ada satu lokasi. ', h('a', { href: '#/data' }, 'Tambah lokasi di menu Data.')) : null,
       type === 'pindah' ? h('fieldset', {}, h('legend', {}, 'Sampainya'), radio('cara', d, 'mode', [['langsung', 'Langsung sampai'], ['kirim', 'Kirim dulu (di jalan sampai diterima)']])) : null,
-      tujuanGerai ? field('Tanggal kembali (boleh kosong)', teks('kembali', d, 'due', { type: 'date' }), 'Sisa titipan yang lewat tanggal ini akan ditandai.') : null,
+      tujuanGerai ? isianKembali(d, 'kembali', 'Tanggal kembali (boleh kosong)', 'Sisa titipan yang lewat tanggal ini akan ditandai.') : null,
       daftarBaris(s, d.lines, { place: d.place, ket: type === 'pindah' ? 'Keterangan baris (boleh kosong, mis. berat dan kadar)' : '' }),
       isianTanggal(d),
       catatanHitung(s, d),
@@ -128,8 +167,8 @@ export function viewForm(s, [type, itemId]) {
 function catatanHitung(s, d) {
   const el = h('p', { class: 'note', hidden: true });
   const cek = () => {
-    const hari = d.day || app.repo.hariIni();
-    const kena = d.lines.filter((l) => [d.place, d.to].some((p) => s.buku.hitungTerakhir.get(`${l.item}|${p}`)?.day === hari));
+    const hari = hariIsian(d);
+    const kena = d.lines.filter((l) => (d.mode === 'kirim' ? [d.place] : [d.place, d.to]).some((p) => s.buku.hitungTerakhir.get(`${l.item}|${p}`)?.day === hari));
     el.hidden = !kena.length;
     el.textContent = kena.length ? `Sudah dihitung fisik pada tanggal ini: ${[...new Set(kena.map((l) => namaBarang(s, l.item)))].join(', ')}. Catatan ini dianggap terjadi SESUDAH hitungan. Kalau kejadiannya sebelum dihitung, jangan dicatat lagi: hitungan sudah mencakupnya.` : '';
   };
@@ -160,7 +199,7 @@ export function viewPaket(s) {
     hint('Semua paket berisi sama. Stok berkurang sebanyak isi dikali jumlah paket. Tidak ada nama penerima.'),
     formulir(async () => {
       if (!/^\d{1,4}$/.test(d.n.trim())) tolak('Isi jumlah paket, misalnya 30.');
-      const hasil = await app.repo.catat({ key: d.key, type: 'keluar', day: d.day, note: d.note, place: d.place,
+      const hasil = await app.repo.catat({ key: d.key, type: 'keluar', day: hariIsian(d), note: d.note, place: d.place,
         paket: { n: Number(d.n.trim()), label: d.label, isi: d.lines.map((l) => ({ item: l.item, text: l.text, lihat: s.items.has(l.item) ? lihatBasis(s.items.get(l.item), l.text) : undefined })) } });
       buangDraf('paket');
       tersimpan(hasil);
@@ -177,15 +216,17 @@ export function viewPaket(s) {
 
 function salin(s, d) {
   const lines = d.paket ? d.paket.isi : d.lines;
-  const baris = lines.map((l) => ({ item: l.item, text: isiJumlah(l.parts), ket: l.ket || '' }));
+  // satuan yang sejak itu berubah diisi ulang dalam satuan dasar
+  const ulang = (l) => (s.items.has(l.item) ? isiUlang(s.items.get(l.item), l.parts, l.base) : '');
+  const baris = lines.map((l) => ({ item: l.item, text: ulang(l), ket: l.ket || '' }));
   if (d.paket) { gantiDraf('paket', { key: idBaru(), day: '', note: d.note, place: d.place, placeDipilih: true, n: String(d.paket.n), label: d.paket.label, lines: baris }); pergi('#/paket'); return; }
   if (d.type === 'lapor') {
     const nilai = {};
-    for (const l of d.lines) (nilai[l.item] ||= {})[l.aksi] = isiJumlah(l.parts);
+    for (const l of d.lines) (nilai[l.item] ||= {})[l.aksi] = ulang(l);
     gantiDraf(`lapor:${d.place}`, { key: idBaru(), day: '', to: d.to, note: d.note, nilai }); pergi(`#/lapor/${d.place}`); return;
   }
   if (d.type === 'setor') {
-    gantiDraf(`setor:${d.place}`, { key: idBaru(), day: '', note: d.note, jml: Object.fromEntries(d.lines.map((l) => [l.item, isiJumlah(l.parts)])) }); pergi(`#/setor/${d.place}`); return;
+    gantiDraf(`setor:${d.place}`, { key: idBaru(), day: '', note: d.note, jml: Object.fromEntries(d.lines.map((l) => [l.item, ulang(l)])) }); pergi(`#/setor/${d.place}`); return;
   }
   if (d.type === 'hitung') { pergi(`#/hitung/${d.place}`); return; }
   if (d.type === 'terima') { pergi(`#/terima/${d.ref}`); return; }
@@ -202,7 +243,7 @@ export function viewDoc(s, [id]) {
   const barang = (l) => s.items.get(l.item);
   const nilai = (l, n) => (barang(l) ? lengkap(barang(l), n) : String(n / 1000));
   const rows = d.lines.map((l) => {
-    const extra = [l.aksi ? { jual: 'terjual', kembali: 'dikembalikan', rusak: 'rusak' }[l.aksi] : '', l.ket, l.kurang ? `kurang di jalan ${nilai(l, l.kurang)}: ${l.alasan}` : l.alasan].filter(Boolean).join(' · ');
+    const extra = [l.aksi ? { jual: 'terjual', kembali: 'dikembalikan', rusak: 'rusak' }[l.aksi] : '', l.ket, l.kurang ? `kurang di jalan ${nilai(l, l.kurang)}: ${l.alasan}` : l.alasan, l.hitung ? `sudah ikut hitung fisik #${noHitung(s, l.hitung)}, stok tujuan tidak bertambah` : ''].filter(Boolean).join(' · ');
     let selisih = '';
     if (d.type === 'hitung' && !d.void) {
       const r = s.buku.riwayat.get(`${l.item}|${d.place}`)?.find((x) => x.doc.id === d.id);
@@ -238,18 +279,23 @@ export function viewDoc(s, [id]) {
   ];
 }
 
+function cetakKalauTanggalSah(cetak) {
+  const salah = periksaTanggalLayar(document.getElementById('main'));
+  if (!salah) { cetak(); return; }
+  dialog('Belum bisa dicetak', h('p', {}, salah.pesan), [], 'Mengerti');
+}
 function cetakPindah(s, d) {
   const titip = s.places.get(d.to)?.type === 'titipan';
   const c = draf(`cetak:${d.id}`, () => ({ due: d.due, label: '1', baris: d.lines.map((l) => ({ kondisi: '', ket: l.ket })) }));
   return section('Cetak',
     h('details', { open: true }, h('summary', {}, 'Berita acara serah terima (2 lembar A4)'),
-      field('Tanggal kembali (boleh kosong)', teks('ba-kembali', c, 'due', { type: 'date' })),
+      isianKembali(c, 'ba-kembali', 'Tanggal kembali (boleh kosong)'),
       d.lines.map((l, i) => h('fieldset', {}, h('legend', {}, namaBarang(s, l.item)),
         field('Kondisi', teks(`ba-kondisi-${i}`, c.baris[i], 'kondisi', { maxlength: '60' })),
         field('Keterangan', teks(`ba-ket-${i}`, c.baris[i], 'ket', { maxlength: '100' })))),
-      actions(button('Cetak berita acara', () => cetakBeritaAcara(s, d, c), 'btn--primary', { id: 'cetak-ba' }))),
+      actions(button('Cetak berita acara', () => cetakKalauTanggalSah(() => cetakBeritaAcara(s, d, c)), 'btn--primary', { id: 'cetak-ba' }))),
     titip ? h('div', {}, field('Label per barang', teks('label-n', c, 'label', { inputmode: 'numeric', maxlength: '2' })),
-      actions(button('Cetak label titipan', () => cetakLabel(s, d, c), '', { id: 'cetak-label' }))) : null);
+      actions(button('Cetak label titipan', () => cetakKalauTanggalSah(() => cetakLabel(s, d, c)), '', { id: 'cetak-label' }))) : null);
 }
 
 export function viewTerima(s, [id]) {
@@ -258,19 +304,35 @@ export function viewTerima(s, [id]) {
   if (d.void || s.buku.diterima.has(id)) return [judul(`Kiriman #${d.no}`), note(d.void ? 'Kiriman ini sudah dibatalkan.' : 'Kiriman ini sudah diterima.'), link('Lihat catatan', `#/c/${id}`, 'btn--primary')];
   const nama = `terima:${id}`;
   const f = draf(nama, () => ({ key: idBaru(), day: '', note: '', baris: d.lines.map(() => ({ text: '', alasan: '' })) }));
+  // hitung fisik di tujuan sesudah barang dikirim: barangnya bisa sudah ikut terhitung, jadi wajib ditanya
+  const tanya = d.lines.map((l, i) => {
+    const c = hitungUntukKiriman(s.docs, d, l.item);
+    if (c && f.baris[i].hitung !== c.id) Object.assign(f.baris[i], { hitung: c.id, ikut: '' });
+    if (!c) Object.assign(f.baris[i], { hitung: '', ikut: '' });
+    return c;
+  });
   return [
     judul(`Terima kiriman #${d.no}`),
     hint(`${namaLokasi(s, d.place)} ke ${namaLokasi(s, d.to)}, dikirim ${tulisHari(d.day)}. Isi jumlah yang benar-benar datang. Yang kurang wajib diberi alasan.`),
-    actions(button('Semua datang utuh', () => { d.lines.forEach((l, i) => { f.baris[i].text = isiJumlah(l.parts); }); simpanIsian(); hooks.render(); }, '', { id: 'utuh' })),
+    actions(button('Semua datang utuh', () => { d.lines.forEach((l, i) => { if (s.items.has(l.item)) f.baris[i].text = isiUlang(s.items.get(l.item), l.parts, l.base); }); simpanIsian(); hooks.render(); }, '', { id: 'utuh' })),
     formulir(async () => {
-      const hasil = await app.repo.terima({ key: f.key, ref: id, day: f.day, note: f.note, lines: f.baris });
+      const kini = await app.repo.muat();
+      if (d.lines.some((l, i) => (hitungUntukKiriman(kini.docs, d, l.item)?.id || '') !== f.baris[i].hitung)) {
+        await hooks.render();
+        hooks.kabar('Lokasi tujuan baru saja dihitung. Jawab pertanyaannya, lalu simpan lagi.');
+        document.querySelector('.tanya-hitung input')?.focus();
+        return;
+      }
+      const hasil = await app.repo.terima({ key: f.key, ref: id, day: hariIsian(f), note: f.note, lines: f.baris });
       buangDraf(nama);
       tersimpan(hasil);
     }, 'Simpan penerimaan',
     d.lines.map((l, i) => h('fieldset', {}, h('legend', {}, namaBarang(s, l.item)),
       h('p', { class: 'hint' }, `Dikirim ${s.items.has(l.item) ? lengkap(s.items.get(l.item), l.base) : ''}`),
       field('Datang', teks(`datang-${i}`, f.baris[i], 'text', { maxlength: '80' })),
-      field('Alasan kalau kurang', teks(`alasan-${i}`, f.baris[i], 'alasan', { maxlength: '200' })))),
+      field('Alasan kalau kurang', teks(`alasan-${i}`, f.baris[i], 'alasan', { maxlength: '200' })),
+      tanya[i] ? h('fieldset', { class: 'tanya-hitung' }, h('legend', {}, `Waktu lokasi ini dihitung tanggal ${tulisHari(tanya[i].day)} (catatan #${tanya[i].no}), barang kiriman ini sudah ikut terhitung?`),
+        radio(`ikut-${i}`, f.baris[i], 'ikut', [['ya', 'Ya, sudah ikut terhitung (stok tidak ditambah lagi)'], ['belum', 'Belum, datang sesudah dihitung']])) : null)),
     isianTanggal(f)),
   ];
 }

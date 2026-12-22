@@ -102,3 +102,9 @@ export const lengkap = (item, n) => {
 // Isian yang menghasilkan n lagi dengan isi satuan sekarang.
 export const isiJumlah = (parts) => parts.map(([u, , q]) => `${isiAngka(q)} ${u}`).join(' + ');
 export const tulisParts = (parts) => parts.map(([u, , q]) => `${tulisAngka(q)} ${u}`).join(' + ');
+// Mengisi ulang kotak dari catatan lama: satuan asli dipakai hanya kalau nama dan isinya masih sama,
+// kalau tidak, satuan dasar yang tercatat. Jadi "5 sak" lama tidak pernah dibaca dengan isi sak yang baru.
+export function isiUlang(item, parts, base) {
+  const sama = parts.length && parts.every(([u, size]) => cariSatuan(item, u)?.size === size);
+  return sama ? isiJumlah(parts) : `${isiAngka(base)} ${item.base}`;
+}

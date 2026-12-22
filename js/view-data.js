@@ -10,13 +10,25 @@ import { tulisHari, hariDari } from './tanggal.js';
 import { peringatanBatas } from './view-stok.js';
 
 const MAKS_BERKAS = 100 * 1024 * 1024;
-const impor = { teks: '', nama: '', cara: '', key: '' };
+const impor = { teks: '', nama: '', cara: '', key: '', sibuk: '', hasil: null, rev: -1 };
+// beri kesempatan halaman menampilkan tanda sedang bekerja sebelum pekerjaan berat
+const jeda = () => new Promise((r) => { setTimeout(r, 60); });
+async function susunRencana() {
+  impor.sibuk = 'Sedang memeriksa berkas. Berkas besar bisa butuh beberapa detik.';
+  await hooks.render();
+  await jeda();
+  const s = await app.repo.muat();
+  impor.hasil = rencanaImpor(impor.teks, s, impor.cara);
+  impor.rev = s.rev;
+  impor.sibuk = '';
+  await hooks.render();
+}
 const namaRusak = { places: 'lokasi', items: 'barang', docs: 'catatan', requests: 'permintaan', drafts: 'draf hitung', kv: 'pengaturan' };
 
 export async function unduhCadangan() {
   const file = await app.repo.cadangan();
   unduh(namaBerkas('cadangan', app.repo.hariIni(), 'json'), JSON.stringify(file), 'application/json');
-  if (!app.contoh) await app.repo.tandaiCadangan(file.data.kv.counter);
+  if (!app.contoh) await app.repo.tandaiCadangan(file.data);
 }
 
 async function pulihkan(berkas) {
@@ -50,9 +62,11 @@ function formLokasi(p) {
 }
 
 function pratinjauImpor(s) {
+  if (impor.sibuk) return h('p', { class: 'note', role: 'status', id: 'impor-sibuk' }, impor.sibuk);
   if (!impor.teks) return null;
-  const r = rencanaImpor(impor.teks, s, impor.cara);
-  const tutup = () => { impor.teks = ''; impor.cara = ''; hooks.render(); };
+  if (!impor.hasil || impor.rev !== s.rev) { impor.hasil = rencanaImpor(impor.teks, s, impor.cara); impor.rev = s.rev; }
+  const r = impor.hasil;
+  const tutup = () => { impor.teks = ''; impor.cara = ''; impor.hasil = null; hooks.render(); };
   const kepala = h('h3', { id: 'pratinjau' }, `Pratinjau ${impor.nama}`);
   if (r.fatal) return h('div', {}, kepala, peringatan(r.fatal), actions(button('Tutup', tutup, '', { id: 'imp-tutup' })));
   if (r.butuhCara) {
@@ -60,12 +74,17 @@ function pratinjauImpor(s) {
     const angka = t.replace(/[.,]/, '');
     return h('div', {}, kepala,
       note(`Baris ${no}, kolom ${kolom}: "${t}" bisa dibaca dua cara. Pilih untuk seluruh berkas.`),
-      actions(button(`${t} artinya ${tulisAngka(Number(angka) * 1000)} (pemisah ribuan)`, () => { impor.cara = 'ribuan'; hooks.render(); }, '', { id: 'imp-ribuan' }),
-        button(`${t} artinya ${t.replace('.', ',')} (desimal)`, () => { impor.cara = 'desimal'; hooks.render(); }, '', { id: 'imp-desimal' }),
+      actions(button(`${t} artinya ${tulisAngka(Number(angka) * 1000)} (pemisah ribuan)`, () => { impor.cara = 'ribuan'; aksi(susunRencana); }, '', { id: 'imp-ribuan' }),
+        button(`${t} artinya ${t.replace('.', ',')} (desimal)`, () => { impor.cara = 'desimal'; aksi(susunRencana); }, '', { id: 'imp-desimal' }),
         button('Batal impor', tutup, '', { id: 'imp-tutup' })));
   }
   const jalankan = () => aksi(async () => {
-    const hasil = await app.repo.impor(r, impor.key);
+    impor.sibuk = `Sedang mengimpor ${r.items.length} barang. Jangan tutup halaman.`;
+    await hooks.render();
+    await jeda();
+    let hasil;
+    try { hasil = await app.repo.impor(r, impor.key); } finally { impor.sibuk = ''; await hooks.render(); }
+    impor.hasil = null;
     hooks.kabar(hasil.sudah ? 'Berkas ini sudah diimpor.' : `${hasil.barang} barang diimpor.`);
     impor.teks = '';
     impor.cara = '';
@@ -109,9 +128,12 @@ export function viewData(s) {
       hint('Kode yang sudah ada tidak ditimpa. Baris bermasalah disebut dengan nomor barisnya.'),
       actions(button('Unduh contoh berkas', () => unduh('stok-gudang-contoh-impor.csv', csvContoh(), 'text/csv;charset=utf-8'), '', { id: 'contoh-csv' })),
       pilihBerkas('impor', 'Pilih berkas CSV', '.csv,text/csv', async (f) => {
-        if (f.size > MAKS_BERKAS_CSV) { dialog('Berkas terlalu besar', h('p', {}, 'Paling besar 4 MB. Pecah berkasnya.'), [], 'Mengerti'); return; }
-        Object.assign(impor, { teks: bacaHuruf(new Uint8Array(await f.arrayBuffer())) || ' ', nama: f.name, cara: '', key: idBaru() });
+        if (f.size > MAKS_BERKAS_CSV) { dialog('Berkas terlalu besar', h('p', {}, `Paling besar ${Math.floor(MAKS_BERKAS_CSV / 1048576)} MB. Pecah berkasnya.`), [], 'Mengerti'); return; }
+        Object.assign(impor, { teks: '', hasil: null, sibuk: 'Sedang membaca berkas.' });
         await hooks.render();
+        await jeda();
+        Object.assign(impor, { teks: bacaHuruf(new Uint8Array(await f.arrayBuffer())) || ' ', nama: f.name, cara: '', key: idBaru(), sibuk: '' });
+        await susunRencana();
         document.getElementById('pratinjau')?.scrollIntoView({ block: 'start' });
       }),
       pratinjauImpor(s)),

@@ -5,7 +5,10 @@ import { rapikan, uraiCsv, lepasJaga } from './teks.js';
 import { BATAS } from './skema.js';
 import { KOLOM } from './ekspor.js';
 
-export const MAKS_BERKAS_CSV = 4 * 1024 * 1024;
+// Batasnya mengikuti batas aplikasi, supaya ekspor stok sendiri selalu bisa diimpor lagi.
+export const MAKS_BARIS_CSV = BATAS.barang * BATAS.lokasi;
+// ekspor terburuk: semua teks sepanjang batasnya dengan huruf 4 byte, sekitar 2,7 KB per baris
+export const MAKS_BERKAS_CSV = MAKS_BARIS_CSV * 2800;
 const JENIS = { '': 'toko', toko: 'toko', gudang: 'gudang', titipan: 'titipan', 'gerai titipan': 'titipan', gerai: 'titipan' };
 const ANGKA = ['isi 2', 'isi 3', 'isi 4', 'batas minimum', 'jumlah'];
 
@@ -19,7 +22,7 @@ export function rencanaImpor(teks, s, cara = '') {
   for (const wajib of ['nama', 'satuan dasar']) if (!judul.includes(wajib)) return gagal(`Baris judul harus punya kolom "${wajib}". Unduh contoh berkas untuk melihat bentuknya.`);
   const kembar = judul.find((x, i) => x && judul.indexOf(x) !== i);
   if (kembar) return gagal(`Kolom "${kembar}" ada dua kali.`);
-  if (rows.length - 1 > 20000) return gagal('Terlalu banyak baris. Pecah berkasnya.');
+  if (rows.length - 1 > MAKS_BARIS_CSV) return gagal(`Terlalu banyak baris (paling banyak ${MAKS_BARIS_CSV.toLocaleString('id')}). Pecah berkasnya.`);
   const peringatan = judul.filter((x) => x && !KOLOM.includes(x)).map((x) => `Kolom "${x}" tidak dikenal, isinya tidak dipakai.`);
   const data = rows.slice(1).map(({ no, sel }) => {
     const v = {};
@@ -39,6 +42,7 @@ export function rencanaImpor(teks, s, cara = '') {
   const terpakai = (p) => s.docs.some((d) => d.place === p.id || d.to === p.id) || s.requests.some((r) => r.from === p.id || r.to === p.id);
   const bawaan = [...s.places.values()].find((p) => !p.arch && p.type === 'toko') || [...s.places.values()].find((p) => !p.arch);
   const items = new Map();
+  const namaBerkas = new Map(); // nama -> apakah ada baris bernama itu tanpa kode (tanpa memindai semua barang tiap baris)
   const places = new Map();
   const galat = [];
   let sah = 0, tanpaLokasi = 0;
@@ -54,7 +58,7 @@ export function rencanaImpor(teks, s, cara = '') {
       if (v.kode && kodeAda.has(kunci(v.kode))) salah(`Kode ${v.kode} sudah ada (${kodeAda.get(kunci(v.kode)).name}). Tidak ditimpa.`);
       if (!v.kode && namaAda.has(kunci(v.nama))) salah(`Barang "${v.nama}" sudah ada. Tidak ditimpa.`);
       if (!x) {
-        if ([...items.values()].some((o) => kunci(o.name) === kunci(v.nama) && (!v.kode || !o.code))) salah(`Nama "${v.nama}" sama dengan baris di atas, tapi kodenya hanya ditulis di salah satu. Samakan kodenya.`);
+        if (namaBerkas.has(kunci(v.nama)) && (!v.kode || namaBerkas.get(kunci(v.nama)))) salah(`Nama "${v.nama}" sama dengan baris di atas, tapi kodenya hanya ditulis di salah satu. Samakan kodenya.`);
         x = { ...susunBarang({ code: v.kode, name: v.nama, cat: v.kategori, base: v['satuan dasar'], whole: utuhTeks === 'ya', min: v['batas minimum'], note: v.catatan,
           units: [2, 3, 4].map((i) => ({ name: v[`satuan ${i}`], size: v[`isi ${i}`] })) }, cara), stok: [] };
         baru = true;
@@ -85,6 +89,7 @@ export function rencanaImpor(teks, s, cara = '') {
       if (baru) {
         if (items.size + s.items.size >= BATAS.barang) salah(`Melewati batas ${BATAS.barang} barang.`);
         items.set(kunciBaris, x);
+        namaBerkas.set(kunci(x.name), namaBerkas.get(kunci(x.name)) || !x.code);
       }
       if (lokasiBaru) places.set(kunci(lokasiBaru.name), lokasiBaru);
       if (stok?.base) x.stok.push(stok);

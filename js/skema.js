@@ -42,7 +42,8 @@ const cocok = (l) => {
   for (const [, size, qty] of l.parts) { const k = BigInt(size) * BigInt(qty); if (k % 1000n) bad(); n += k / 1000n; }
   if (l.parts.length && n !== BigInt(l.base)) bad();
 };
-const lineShape = shape({ item: id, parts, base: jml, ket: str(200), aksi: oneOf('', 'jual', 'kembali', 'rusak'), kurang: jml, alasan: str(200) });
+const lineShape = shape({ item: id, parts, base: jml, ket: str(200), aksi: oneOf('', 'jual', 'kembali', 'rusak'), kurang: jml, alasan: str(200),
+  hitung: (v) => (v === undefined ? '' : idOr(v)) });
 const unit = shape({ name: str(20, 1), size: int(1001, MAKS_ANGKA) });
 
 const itemShape = shape({ id, code: str(40, 1), name: str(80, 1), cat: str(40), base: str(20, 1), whole: bool, units: list(unit, 3), min: jml, note: str(300), arch: bool });
@@ -70,14 +71,16 @@ function doc(v) {
 }
 const request = shape({ id, no: int(1, 1e12), day, at: time, from: id, to: id, note: str(300), lines: list(shape({ item: id, parts, base: int(1, MAKS_BASIS) }), 500, 1),
   status: oneOf('diminta', 'disetujui', 'ditolak'), reason: str(200), ship: idOr });
-const draft = shape({ id, key: id, lines: list(shape({ item: id, text: str(200, 1), base: jml, mark: str(30, 1), reason: str(200) }), 3000) });
+const draft = shape({ id, key: id, lines: list(shape({ item: id, text: str(200, 1), base: jml, mark: str(30, 1), reason: str(200) }), 3000),
+  // alasan barang yang barisnya sedang keluar dari draf (angkanya dihapus atau belum terbaca)
+  alasan: (v) => (v === undefined ? [] : list(shape({ item: id, reason: str(200) }), 3000)(v)) });
 const place = shape({ id, name: str(60, 1), type: oneOf(...TIPE_LOKASI), arch: bool });
 
 export const RECORDS = { places: place, items: item, docs: doc, requests: request, drafts: draft };
 export const KV = {
   counter: int(0, 1e12),
   rev: int(0, 1e15),
-  backup: shape({ at: time, counter: int(0, 1e12) }),
+  backup: shape({ at: time, counter: int(0, 1e12), isi: (v) => (v === undefined ? 0 : int(0, 1e12)(v)) }),
   tanda: list(str(140, 1), 100000), // pasangan barang|lokasi yang angkanya terpengaruh catatan rusak: "item|place|nomor terakhir"
   hilang: int(0, 1e12),
   kartu: str(300),
@@ -90,6 +93,11 @@ export function sah(store, v) {
 
 const NAMA = { places: 'lokasi', items: 'barang', docs: 'catatan', requests: 'permintaan', drafts: 'draf hitung' };
 
+const rujukanSah = (hitung, d, l) => {
+  const h = hitung.get(l.hitung);
+  return !!h && h.place === d.place && h.lines.some((x) => x.item === l.item);
+};
+
 // Rujukan antar catatan harus utuh. Mengembalikan daftar yang menggantung (dan membuangnya dari data).
 export function lepaskanYatim(data) {
   const keluar = [];
@@ -101,6 +109,10 @@ export function lepaskanYatim(data) {
   const kirim = new Map(data.docs.filter((d) => d.type === 'pindah' && d.mode === 'kirim').map((d) => [d.id, d]));
   ambil('docs', (d) => d.type !== 'terima' || kirim.has(d.ref));
   ambil('requests', (r) => lokasi.has(r.from) && lokasi.has(r.to) && semuaBarang(r.lines));
+  // rujukan ke hitung fisik yang hilang dilepas: tanpa hitungan itu, barang yang diterima memang harus masuk stok
+  const hitung = new Map(data.docs.filter((d) => d.type === 'hitung' && !d.void).map((d) => [d.id, d]));
+  data.docs = data.docs.map((d) => (d.type !== 'terima' || d.lines.every((l) => !l.hitung || rujukanSah(hitung, d, l)) ? d
+    : { ...d, lines: d.lines.map((l) => (l.hitung && !rujukanSah(hitung, d, l) ? { ...l, hitung: '' } : l)) }));
   const doc = new Set(data.docs.map((d) => d.id));
   data.requests = data.requests.map((r) => (r.ship && !doc.has(r.ship) ? { ...r, ship: '', status: 'diminta' } : r));
   ambil('drafts', (d) => lokasi.has(d.id));
@@ -161,6 +173,10 @@ export function bacaCadangan(obj) {
   const terima = data.docs.filter((d) => d.type === 'terima' && !d.void);
   if (new Set(terima.map((d) => d.ref)).size !== terima.length) return gagal('Ada pengiriman yang diterima dua kali.');
   const byId = new Map(data.docs.map((d) => [d.id, d]));
+  if (!(Array.isArray(obj.rusak) && obj.rusak.length)) {
+    const hitung = new Map(data.docs.filter((d) => d.type === 'hitung' && !d.void).map((d) => [d.id, d]));
+    if (terima.some((d) => d.lines.some((l) => l.hitung && !rujukanSah(hitung, d, l)))) return gagal('Ada penerimaan yang menunjuk hitung fisik yang tidak ada.');
+  }
   for (const t of terima) {
     const k = byId.get(t.ref);
     if (k.void || t.place !== k.to || t.day < k.day || t.lines.length !== k.lines.length || t.lines.some((l, i) => l.item !== k.lines[i].item || l.base + l.kurang !== k.lines[i].base)) {

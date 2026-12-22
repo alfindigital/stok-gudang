@@ -3,15 +3,39 @@ import { h, fill, button, link, hint, note, peringatan, actions, section, judul,
 import { app, aksi, dalamDialog, hooks, jelaskan, pergi } from './ctx.js';
 import { campuran, lengkap, bacaJumlah, tulisAngka } from './angka.js';
 import { saldoDi } from './buku.js';
-import { barisBasi } from './repo.js';
+import { barisBasi, tandaGerak } from './repo.js';
+import { ketikanBerlaku } from './aturan.js';
 import { cocokCari, TIPE } from './ekspor.js';
 import { tersimpan } from './view-catat.js';
 
 const layar = { q: '', sistem: false, tinjau: '', batas: 80 };
-const ketikan = new Map(); // isian yang belum bisa dibaca, per lokasi|barang
+const ketikan = new Map(); // isian yang belum masuk draf, per lokasi|barang: { v, mark }
+// ditulis seketika ke penyimpanan lokal: tab yang ditutup sebelum draf tersimpan tidak menghilangkannya
+const KUNCI = () => `stokgudang:ketikan${app.contoh ? ':contoh' : ''}`;
+let termuat = '';
+function muatKetikan() {
+  if (termuat === KUNCI()) return;
+  termuat = KUNCI();
+  ketikan.clear();
+  try { for (const [k, x] of JSON.parse(localStorage.getItem(termuat) || '[]')) ketikan.set(k, x); } catch { /* bukan data penting */ }
+}
+function simpanKetikan() {
+  try { if (ketikan.size) localStorage.setItem(KUNCI(), JSON.stringify([...ketikan])); else localStorage.removeItem(KUNCI()); } catch { /* penyimpanan penuh */ }
+}
 let antre = Promise.resolve(); // penyimpanan draf berurutan
 
+// Kalau isi satuannya sudah berubah, tombolnya menyebut arti isian itu sekarang.
+const lihatUlang = (it, teks) => { try { return ` (= ${tulisAngka(bacaJumlah(it, teks, { nolBoleh: true }).base)} ${it.base})`; } catch { return ''; } };
+
+// ketikan yang belum masuk draf disimpan saat halaman ditinggalkan
+const tunggu = new Set();
+const simpanSemua = () => { for (const f of tunggu) f(); };
+window.addEventListener('pagehide', simpanSemua);
+document.addEventListener('visibilitychange', () => { if (document.hidden) simpanSemua(); });
+
 export function viewHitung(s, [id]) {
+  tunggu.clear();
+  muatKetikan();
   const lokasi = [...s.places.values()].filter((p) => !p.arch);
   const p = s.places.get(id);
   if (!p || p.arch) {
@@ -30,7 +54,7 @@ export function viewHitung(s, [id]) {
     antre = antre.then(async () => {
       try {
         await app.repo.isiDraf(id, it.id, value);
-        ketikan.delete(`${id}|${it.id}`);
+        if (ketikan.get(`${id}|${it.id}`)?.v === value) { ketikan.delete(`${id}|${it.id}`); simpanKetikan(); }
         const t = String(value).trim();
         status.textContent = t ? `Tersimpan di draf: ${lengkap(it, bacaJumlah(it, t, { nolBoleh: true }).base)}` : 'Belum dihitung.';
         status.className = 'hint';
@@ -48,25 +72,29 @@ export function viewHitung(s, [id]) {
     const l = isi.get(it.id);
     const k = `${id}|${it.id}`;
     const stale = l && basi(l);
-    const status = h('p', { class: 'hint', 'aria-live': 'polite' }, ketikan.has(k) ? 'Belum masuk draf.' : l ? `Tersimpan di draf: ${lengkap(it, l.base)}` : 'Belum dihitung.');
-    const input = h('input', { id: `h-${it.id}`, type: 'text', autocomplete: 'off', maxlength: '80', inputmode: it.units.length ? 'text' : 'decimal', value: ketikan.get(k) ?? l?.text ?? '',
+    const sisa = ketikanBerlaku(ketikan.get(k), tandaGerak(s, it.id, id));
+    if (ketikan.has(k) && sisa === null) { ketikan.delete(k); simpanKetikan(); }
+    const status = h('p', { class: 'hint', 'aria-live': 'polite' }, sisa !== null ? 'Belum masuk draf.' : l ? `Tersimpan di draf: ${lengkap(it, l.base)}` : 'Belum dihitung.');
+    const input = h('input', { id: `h-${it.id}`, type: 'text', autocomplete: 'off', maxlength: '80', inputmode: it.units.length ? 'text' : 'decimal', value: sisa ?? l?.text ?? '',
       placeholder: it.units.length ? `3 ${it.units[0].name} + 2 ${it.base}` : it.base, enterkeyhint: 'next' });
     let jeda = 0;
-    let terakhir = input.value;
+    let terakhir = sisa === null ? input.value : null;
     const kirim = () => {
       clearTimeout(jeda);
       if (input.value === terakhir) return;
       terakhir = input.value;
-      simpanBaris(it, input.value, status);
+      simpanBaris(it, input.value, status).then(() => perbaruiSelisih());
     };
-    input.addEventListener('input', () => { ketikan.set(k, input.value); clearTimeout(jeda); jeda = setTimeout(kirim, 700); });
+    tunggu.add(kirim);
+    input.addEventListener('input', () => { ketikan.set(k, { v: input.value, mark: tandaGerak(s, it.id, id) }); simpanKetikan(); clearTimeout(jeda); jeda = setTimeout(kirim, 250); });
     input.addEventListener('change', kirim);
+    if (sisa !== null) jeda = setTimeout(kirim, 0);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kirim(); } });
     return h('li', { class: `hitung${stale ? ' hitung--basi' : ''}` },
       h('label', { for: `h-${it.id}` }, h('strong', {}, it.name), ` ${it.code}`),
       layar.sistem ? h('p', { class: 'hint' }, `Sistem: ${lengkap(it, saldoDi(s.buku, it.id, id))}`) : null,
       stale ? h('div', { class: 'problem' }, h('p', {}, 'Hitung ulang: barang ini bergerak (atau isi satuannya berubah) sesudah dihitung. Tidak ikut disimpan.'),
-        button(`Sudah kuhitung lagi, tetap ${l.text}`, () => aksi(async () => { await app.repo.isiDraf(id, it.id, l.text); await hooks.render(); }), 'btn--small', { id: `ulang-${it.id}` })) : null,
+        button(`Sudah kuhitung lagi, tetap ${l.text}${lihatUlang(it, l.text)}`, () => aksi(async () => { await app.repo.isiDraf(id, it.id, l.text); await hooks.render(); }), 'btn--small', { id: `ulang-${it.id}` })) : null,
       input, status);
   };
 
@@ -80,6 +108,25 @@ export function viewHitung(s, [id]) {
   cari.addEventListener('input', () => { layar.q = cari.value; gambar(); });
   gambar();
 
+  // daftar selisih mengikuti draf; tombol simpan hanya menyimpan baris yang sedang tampil di daftar itu
+  let bagian = layar.tinjau === id ? selisih(s, p, d, basi) : null;
+  let diperbarui = 0;
+  const baruSaja = () => performance.now() - diperbarui < 900;
+  const perbaruiSelisih = async () => {
+    if (layar.tinjau !== id || !bagian?.isConnected) return;
+    const kini = await app.repo.muat();
+    const baru = selisih(kini, p, kini.drafts.get(id), (l) => barisBasi(kini, id, l), baruSaja);
+    if (baru.textContent === bagian.textContent) return;
+    const fokus = bagian.contains(document.activeElement) ? document.activeElement.id : '';
+    const isian = [...bagian.querySelectorAll('input')].map((e) => [e.id, e.value]);
+    bagian.replaceWith(baru);
+    bagian = baru;
+    for (const [i, v] of isian) { const e = document.getElementById(i); if (e) e.value = v; }
+    if (fokus) document.getElementById(fokus)?.focus();
+    diperbarui = performance.now();
+  };
+  if (bagian) bagian = selisih(s, p, d, basi, baruSaja);
+
   return [
     judul(`Hitung fisik: ${p.name}`),
     hint('Kosong berarti belum dihitung, bukan 0. Tulis 0 kalau memang habis. Draf tersimpan sendiri dan bisa dilanjutkan.'),
@@ -87,12 +134,12 @@ export function viewHitung(s, [id]) {
     cari, daftar, info,
     actions(button('Lihat selisih', async () => { await antre; layar.tinjau = id; await hooks.render(); document.getElementById('selisih')?.scrollIntoView({ block: 'start' }); }, 'btn--primary btn--besar', { id: 'tinjau' }),
       d?.lines.length ? button('Buang draf', () => dialog('Buang draf hitung?', h('p', {}, `${d.lines.length} hasil hitung di ${p.name} akan dibuang. Stok tidak berubah.`),
-        [['Buang draf', () => dalamDialog(async () => { await app.repo.buangDraf(id); ketikan.clear(); layar.tinjau = ''; await hooks.render(); }), 'btn--danger']]), '', { id: 'buang-draf' }) : null),
-    layar.tinjau === id ? selisih(s, p, d, basi) : null,
+        [['Buang draf', () => dalamDialog(async () => { await app.repo.buangDraf(id); ketikan.clear(); simpanKetikan(); layar.tinjau = ''; await hooks.render(); }), 'btn--danger']]), '', { id: 'buang-draf' }) : null),
+    bagian,
   ];
 }
 
-function selisih(s, p, d, basi) {
+function selisih(s, p, d, basi, baruSaja = () => false) {
   const lines = (d?.lines || []).filter((l) => s.items.has(l.item) && !s.items.get(l.item).arch);
   const siap = lines.filter((l) => !basi(l));
   const tunda = lines.filter(basi);
@@ -112,6 +159,7 @@ function selisih(s, p, d, basi) {
     })) : hint('Belum ada barang yang siap disimpan.'),
     siap.length ? actions(button(`Simpan hitung fisik (${siap.length} barang)`, async () => {
       if (sibuk) return;
+      if (baruSaja()) { hooks.kabar('Daftar selisih baru saja berubah. Periksa dulu, lalu tekan simpan.'); return; }
       sibuk = true;
       await antre;
       const ok = await aksi(async () => {

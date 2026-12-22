@@ -15,7 +15,11 @@ export function gerak(doc) {
     else if (doc.type === 'pindah') {
       g(item, doc.place, -base, 'kembali');
       if (doc.mode === 'langsung') g(item, doc.to, base, 'titip');
-    } else if (doc.type === 'terima') g(item, doc.place, base, 'titip');
+    } else if (doc.type === 'terima') {
+      g(item, doc.place, base, 'titip');
+      // barangnya sudah ikut hitung fisik: masuk lalu dikurangi lagi sebagai selisih
+      if (l.hitung) out.push({ item, place: doc.place, delta: -base, jenis: 'selisih', sudah: l.hitung });
+    }
     else if (doc.type === 'lapor') {
       g(item, doc.place, -base, l.aksi);
       if (l.aksi === 'kembali') g(item, doc.to, base, 'titip');
@@ -61,7 +65,7 @@ export function putar(docs, places) {
       const delta = g.set === undefined ? g.delta : g.set - lama;
       const bal = lama + delta;
       saldo.set(k, bal);
-      dapat(riwayat, k, () => []).push({ day: d.day, no: d.no, doc: d, delta, bal, jenis: g.jenis });
+      dapat(riwayat, k, () => []).push({ day: d.day, no: d.no, doc: d, delta, bal, jenis: g.jenis, sudah: g.sudah || '' });
       if (d.type === 'hitung') hitungTerakhir.set(k, d);
       if (!isGerai(g.place)) continue;
       const t = dapat(titipan, k, kartu);
@@ -69,7 +73,8 @@ export function putar(docs, places) {
       if (g.jenis === 'selisih') t.selisih += delta; else t[g.jenis] -= delta;
       if (g.jenis === 'jual') tambahHutang(k, d, -delta);
       // yang keluar dianggap mengurangi titipan paling lama lebih dulu
-      let keluar = -delta;
+      // penyeimbang hitung fisik hanya memangkas titipan yang melebihi sisa, supaya titipan yang baru diterima tetap ada
+      let keluar = g.sudah ? t.lot.reduce((a, l) => a + l.sisa, 0) - Math.max(0, bal) : -delta;
       for (const lot of t.lot) {
         if (keluar <= 0) break;
         const ambil = Math.min(lot.sisa, keluar);

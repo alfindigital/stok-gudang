@@ -5,6 +5,7 @@ import { susunBarang } from './barang.js';
 import { hariDari, hariSah, tulisHari } from './tanggal.js';
 import { rapikan } from './teks.js';
 import { putar, pasang, urut, sentuhan, gerak, minusBaru, kunciDoc, tersedia, saldoDi, diJalan } from './buku.js';
+import { lokasiKembali, hitungUntukKiriman, pasanganBerubah } from './aturan.js';
 import { STORES, KV, BATAS, APP, VERSI_CADANGAN, TIPE_LOKASI, sah, bacaCadangan, lepaskanYatim, tandaDari, pasanganCuriga } from './skema.js';
 
 export function idBaru() {
@@ -108,7 +109,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     return p;
   };
   function tanggalCatat(day) {
-    const d = day || hariIni();
+    const d = day || tolak('Tanggal belum diisi.');
     if (!hariSah(d)) tolak('Tanggal belum benar.');
     if (d > hariIni()) tolak('Tanggal di depan belum bisa dicatat.');
     return d;
@@ -116,7 +117,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
   const catatanKosong = (s, key, type, day, extra) => ({
     id: key, no: s.counter + 1, type, day, at: now(), note: '', place: '', to: '', mode: '', due: '', ref: '', lines: [], paket: null, void: null, ...extra,
   });
-  const barisBaru = (item, hasil, extra) => ({ item, parts: hasil.parts, base: hasil.base, ket: '', aksi: '', kurang: 0, alasan: '', ...extra });
+  const barisBaru = (item, hasil, extra) => ({ item, parts: hasil.parts, base: hasil.base, ket: '', aksi: '', kurang: 0, alasan: '', hitung: '', ...extra });
 
   function pesanMinus(s, doc, m) {
     const it = s.items.get(m.item);
@@ -132,11 +133,13 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
 
   // Periksa catatan baru terhadap buku sekarang.
   function periksa(s, doc) {
+    const berubah = pasanganBerubah(doc, sentuhan(doc));
     if (s.baris + doc.lines.length > BATAS.baris) tolak(`Sudah mencapai batas ${BATAS.baris.toLocaleString('id')} baris catatan. Unduh cadangan dan CSV dulu.`);
-    for (const k of sentuhan(doc)) {
+    for (const k of berubah) {
       const c = s.buku.hitungTerakhir.get(k);
       if (c && doc.day < c.day) {
         const [item, place] = k.split('|');
+        if (doc.type === 'terima') tolak(`${s.items.get(item).name}: lokasi ini sudah dihitung fisik tanggal ${tulisHari(c.day)} (catatan #${c.no}). Kalau barang ini sudah ada waktu dihitung, jawab Ya. Kalau baru datang sesudah hitungan, pakai tanggal ${tulisHari(c.day)} atau sesudahnya.`);
         tolak(`${s.items.get(item).name} di ${s.places.get(place).name} sudah dihitung fisik tanggal ${tulisHari(c.day)} (catatan #${c.no}). Catatan bertanggal sebelum itu sudah tercakup di hitungan. Pakai tanggal ${tulisHari(c.day)} atau sesudahnya, atau hitung fisik lagi.`);
       }
     }
@@ -203,7 +206,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (doc.lines.some((l) => !['jual', 'kembali', 'rusak'].includes(l.aksi))) tolak('Isian laporan belum benar.');
       if (doc.lines.some((l) => l.aksi === 'kembali')) {
         const ke = lokasiAktif(s, f.to, 'Lokasi pengembalian');
-        if (ke.id === place.id) tolak('Pengembalian harus ke lokasi lain.');
+        if (!lokasiKembali([ke]).length) tolak('Barang yang dikembalikan hanya bisa masuk ke toko atau gudang.');
         doc.to = ke.id;
       }
     } else if (doc.lines.some((l) => l.aksi)) tolak('Isian belum benar.');
@@ -307,9 +310,10 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       const kirim = s.docs.find((d) => d.id === f.ref);
       if (!kirim || kirim.type !== 'pindah' || kirim.mode !== 'kirim') tolak('Pengiriman ini tidak ditemukan.');
       const lama = s.docs.find((d) => d.id === f.key);
-      if (lama) return { tetap: true, hasil: { doc: lama, sudah: true } };
-      if (kirim.void) tolak('Pengiriman ini sudah dibatalkan.');
-      if (s.buku.diterima.has(kirim.id)) tolak('Pengiriman ini sudah diterima.');
+      if (!lama) {
+        if (kirim.void) tolak('Pengiriman ini sudah dibatalkan.');
+        if (s.buku.diterima.has(kirim.id)) tolak('Pengiriman ini sudah diterima.');
+      }
       const day = tanggalCatat(f.day);
       if (day < kirim.day) tolak('Tanggal terima tidak boleh sebelum tanggal kirim.');
       const doc = catatanKosong(s, f.key, 'terima', day, { place: kirim.to, ref: kirim.id, note: rapikan(f.note, 200) });
@@ -322,8 +326,15 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
         const kurang = l.base - hasil.base;
         const alasan = rapikan(isi.alasan, 200);
         if (kurang && !alasan) tolak(`${item.name}: kurang ${lengkap(item, kurang)}. Tulis alasannya.`);
-        return barisBaru(item.id, hasil, { kurang, alasan: kurang ? alasan : '' });
+        // jawaban terikat pada hitungan yang ditanyakan: hitungan baru dari tab lain berarti ditanya lagi
+        const h = lama ? null : hitungUntukKiriman(s.docs, kirim, item.id);
+        if (h && !(isi.hitung === h.id && ['ya', 'belum'].includes(isi.ikut))) {
+          tolak(`${item.name}: lokasi tujuan dihitung fisik tanggal ${tulisHari(h.day)} (catatan #${h.no}). Jawab dulu apakah barang kiriman ini sudah ikut terhitung.`);
+        }
+        const hitung = isi.ikut === 'ya' && hasil.base ? isi.hitung || '' : '';
+        return barisBaru(item.id, hasil, { kurang, alasan: kurang ? alasan : '', hitung });
       });
+      if (lama) return sudahAda(s, f.key, doc);
       lokasiAktif(s, kirim.to, 'Lokasi tujuan');
       await taruh(t, s, doc);
       return { hasil: { doc, sudah: false } };
@@ -351,12 +362,14 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (doc.void) tolak('Catatan ini sudah dibatalkan.');
       const reason = rapikan(alasan, 200) || tolak('Tulis alasan batalnya.');
       if (doc.type === 'pindah' && s.buku.diterima.has(id)) tolak(`Pengiriman ini sudah diterima. Batalkan dulu penerimaannya (#${s.buku.diterima.get(id).no}).`);
+      const pemakai = doc.type === 'hitung' && s.docs.find((d) => d.type === 'terima' && !d.void && d.lines.some((l) => l.hitung === id));
+      if (pemakai) tolak(`Tidak bisa dibatalkan: penerimaan #${pemakai.no} menyatakan barang kiriman sudah ikut di hitungan ini. Batalkan dulu penerimaan #${pemakai.no}.`);
       for (const l of doc.lines) barangAktif(s, l.item);
       lokasiAktif(s, doc.place);
       // membatalkan penerimaan mengembalikan barang ke status di jalan dari lokasi asal
       if (doc.type === 'terima') lokasiAktif(s, s.docs.find((d) => d.id === doc.ref).place);
       if (doc.to) lokasiAktif(s, doc.to);
-      for (const k of sentuhan(doc)) {
+      for (const k of pasanganBerubah(doc, sentuhan(doc))) {
         const c = s.buku.hitungTerakhir.get(k);
         if (c && c.id !== doc.id && urut(c, doc) > 0) {
           const [item] = k.split('|');
@@ -379,7 +392,6 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     // ---------- permintaan ----------
     minta: (f) => tulis(async (t, s) => {
       const lama = s.requests.find((r) => r.id === f.key);
-      if (lama) return { tetap: true, hasil: lama };
       const from = lokasiAktif(s, f.from, 'Lokasi peminta');
       const to = lokasiAktif(s, f.to, 'Lokasi yang diminta');
       if (from.id === to.id) tolak('Peminta dan yang diminta tidak boleh sama.');
@@ -387,6 +399,11 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (!lines.length) tolak('Belum ada barang yang diminta.');
       const r = { id: f.key, no: s.counter + 1, day: hariIni(), at: now(), from: from.id, to: to.id, note: rapikan(f.note, 200), lines, status: 'diminta', reason: '', ship: '' };
       if (!sah('requests', r)) tolak('Isian permintaan belum benar.');
+      if (lama) {
+        const isi = (q) => JSON.stringify([q.from, q.to, q.note, q.lines.map((l) => [l.item, l.parts, l.base])]);
+        if (isi(lama) !== isi(r)) tolak(`Formulir ini sudah tersimpan sebagai permintaan #${lama.no}. Isian yang baru belum disimpan: buka formulir baru.`);
+        return { tetap: true, hasil: lama };
+      }
       await t.add('requests', r);
       await setKv(t, 'counter', r.no);
       return { hasil: r };
@@ -394,7 +411,12 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     setujui: (id, f) => tulis(async (t, s) => {
       const r = s.requests.find((x) => x.id === id) || tolak('Permintaan tidak ditemukan.');
       const lama = s.docs.find((d) => d.id === f.key);
-      if (lama) return { tetap: true, hasil: { doc: lama, sudah: true } };
+      if (lama) {
+        const jumlah = (d) => JSON.stringify([...d].sort());
+        const diisi = r.lines.map((l, i) => [l.item, bacaJumlah(barangAktif(s, l.item), String(f.lines?.[i]?.text ?? ''), { nolBoleh: true }).base]).filter((x) => x[1]);
+        if (jumlah(diisi) !== jumlah(lama.lines.map((l) => [l.item, l.base]))) tolak(`Permintaan ini sudah tersimpan sebagai catatan #${lama.no} dengan jumlah lain.`);
+        return { tetap: true, hasil: { doc: lama, sudah: true } };
+      }
       if (statusMinta(r, s) !== 'diminta') tolak('Permintaan ini sudah diputuskan.');
       const asal = lokasiAktif(s, r.to, 'Lokasi yang diminta');
       const tujuan = lokasiAktif(s, r.from, 'Lokasi peminta');
@@ -426,15 +448,18 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     isiDraf: (placeId, itemId, text) => tulis(async (t, s) => {
       lokasiAktif(s, placeId);
       const item = barangAktif(s, itemId);
-      const d = s.drafts.get(placeId) || { id: placeId, key: newId(), lines: [] };
+      const d = s.drafts.get(placeId) || { id: placeId, key: newId(), lines: [], alasan: [] };
       const lama = d.lines.find((l) => l.item === itemId);
       const lines = d.lines.filter((l) => l.item !== itemId);
+      const simpanan = d.alasan.find((a) => a.item === itemId)?.reason || '';
+      let alasan = d.alasan.filter((a) => a.item !== itemId);
       const isi = String(text ?? '').trim();
       if (isi) {
         const { base } = bacaJumlah(item, isi, { nolBoleh: true });
-        lines.push({ item: itemId, text: isi.slice(0, 200), base, mark: tandaGerak(s, itemId, placeId), reason: lama?.reason || '' });
+        lines.push({ item: itemId, text: isi.slice(0, 200), base, mark: tandaGerak(s, itemId, placeId), reason: lama?.reason || simpanan });
       } else if (!lama) return { tetap: true };
-      await t.put('drafts', { ...d, lines });
+      else if (lama.reason) alasan = [...alasan, { item: itemId, reason: lama.reason }];
+      await t.put('drafts', { ...d, lines, alasan });
       return {};
     }),
     alasanDraf: (placeId, itemId, reason) => tulis(async (t, s) => {
@@ -447,7 +472,11 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     // lihat: [{ item, base }] yang tampil di daftar selisih. Kalau sudah tidak sama, seluruhnya ditolak.
     simpanHitung: (placeId, { key, lihat, note = '' }) => tulis(async (t, s) => {
       const lama = s.docs.find((d) => d.id === key);
-      if (lama) return { tetap: true, hasil: { doc: lama, sudah: true } };
+      if (lama) {
+        const ringkas = (d) => JSON.stringify(d.map((l) => [l.item, l.base]).sort());
+        if (ringkas(lihat) !== ringkas(lama.lines)) tolak(`Draf ini sudah tersimpan sebagai catatan #${lama.no} dengan isi lain. Hitungan yang baru belum disimpan: periksa lagi.`);
+        return { tetap: true, hasil: { doc: lama, sudah: true } };
+      }
       lokasiAktif(s, placeId);
       const d = s.drafts.get(placeId);
       if (!d || d.key !== key) tolak('Draf hitung ini sudah berubah atau sudah disimpan di tab lain. Periksa lagi.');
@@ -462,7 +491,8 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       await taruh(t, s, doc);
       const sisa = d.lines.filter((l) => !pakai.includes(l));
       // baris yang tidak ikut tetap di draf, masih bertanda hitung ulang
-      if (sisa.length) await t.put('drafts', { id: placeId, key: newId(), lines: sisa }); else await t.del('drafts', placeId);
+      const alasan = d.alasan.filter((a) => !pakai.some((l) => l.item === a.item));
+      if (sisa.length || alasan.length) await t.put('drafts', { id: placeId, key: newId(), lines: sisa, alasan }); else await t.del('drafts', placeId);
       return { hasil: { doc, sudah: false } };
     }),
 
@@ -540,7 +570,8 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       return file;
     },
     // counter = isi berkas yang diunduh, jadi catatan sesudahnya tetap dianggap belum dicadangkan
-    tandaiCadangan: (counter) => tulis(async (t) => { await setKv(t, 'backup', { at: now(), counter }); return {}; }),
+    // data = isi berkas yang diunduh
+    tandaiCadangan: (data) => tulis(async (t) => { await setKv(t, 'backup', { at: now(), counter: data.kv.counter, isi: data.items.length + barisDari(data.docs) }); return {}; }),
     // Ganti semua isi. Berkas diperiksa dulu seluruhnya; penggantian satu transaksi.
     async pulihkan(obj) {
       const { data, problem } = bacaCadangan(obj);
@@ -573,9 +604,12 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
   return repo;
 }
 
-// Perlu diingatkan mencadangkan? Ada catatan baru dan cadangan terakhir lebih dari 7 hari (atau belum pernah, sudah 20 catatan).
+// Perlu diingatkan mencadangkan? Dihitung dari barang dan baris catatan, jadi satu impor besar terasa.
 export function perluCadangan(s, now) {
   const b = s.kv.backup;
-  if (!b) return s.counter >= 5;
-  return s.counter > b.counter && now - b.at > 7 * 86400000;
+  const isi = s.items.size + s.baris;
+  if (!b) return isi >= 5;
+  const baru = isi - b.isi;
+  if (baru >= 100) return true;
+  return (s.counter > b.counter || baru > 0) && now - b.at > 7 * 86400000;
 }
