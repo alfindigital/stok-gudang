@@ -98,17 +98,18 @@ summary { min-height: 48px; display: flex; align-items: center; font-weight: 700
 .rak p { margin: 0; }
 .rak__angka { font: 700 2rem/1.15 var(--judul); }
 .rinci { list-style: none; padding: 0; margin: 8px 0; }
-.rinci li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.rinci li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
 .rinci li a { display: inline-flex; align-items: center; min-height: 44px; }
 .rinci strong { text-align: right; }
 .pokok { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pokok p { margin: 4px 0; font-size: .9rem; color: var(--muted); }
 .pokok strong { display: block; color: var(--ink); font: 700 1.25rem var(--judul); }
-.angka-titip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px 12px; margin: 6px 0 0; }
+.angka-titip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 12px; margin: 6px 0 0; }
 .angka-titip div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
 .angka-titip dt { overflow-wrap: normal; }
 .angka-titip dd { margin: 0; font-weight: 700; text-align: right; }
-.kartu-baris h3 a, td a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.kartu-baris h3 a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+td a { display: flex; align-items: center; width: fit-content; min-height: 44px; min-width: 44px; }
 .kosong { padding: 16px 0; }
 
 .tablewrap { overflow-x: auto; }
@@ -120,6 +121,8 @@ th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: lef
 .angka { text-align: right; font-variant-numeric: tabular-nums; }
 .lebar { min-width: 90px; }
 @media (max-width: 480px) { table { font-size: .82rem; } th, td { padding: 5px 2px; } .lebar { min-width: 70px; } }
+/* jarak antar kolom supaya angka tidak menempel ke keterangan di sebelahnya */
+table th + th, table td + td { padding-left: 8px; }
 
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--warn-bg); border-bottom: 1px solid var(--line); }
 .banner--bad { background: var(--bad-bg); }

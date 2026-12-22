@@ -16,7 +16,8 @@ export const awalCatat = () => ({ key: idBaru(), day: '', note: '', place: '', t
 export function isianTanggal(d, id = 'tanggal') {
   const hari = app.repo.hariIni();
   const el = h('input', { id, type: 'date', max: hari, value: d.day || hari });
-  el.addEventListener('change', () => { d.day = el.value === app.repo.hariIni() ? '' : el.value; simpanIsian(); });
+  if (!d.day) el.dataset.ikut = '1';
+  el.addEventListener('change', () => { d.day = el.value === app.repo.hariIni() ? '' : el.value; if (d.day) delete el.dataset.ikut; else el.dataset.ikut = '1'; simpanIsian(); });
   return field('Tanggal', el);
 }
 
@@ -30,6 +31,17 @@ export function formulir(kirim, label, ...isi) {
     if (sibuk) return;
     sibuk = true;
     pesan.hidden = true;
+    // lewat tengah malam: yang tersimpan tidak boleh beda dari tanggal yang terlihat
+    const tgl = e.target.querySelector('input[type="date"][data-ikut]');
+    const hari = app.repo.hariIni();
+    if (tgl && tgl.value && tgl.value !== hari) {
+      tgl.value = hari;
+      tgl.max = hari;
+      pesan.textContent = `Hari sudah berganti. Tanggal diisi ${tulisHari(hari)}. Periksa, lalu tekan simpan lagi.`;
+      pesan.hidden = false;
+      sibuk = false;
+      return;
+    }
     try {
       await dalamDialog(kirim);
     } catch (err) {
@@ -196,7 +208,9 @@ export function viewDoc(s, [id]) {
       const r = s.buku.riwayat.get(`${l.item}|${d.place}`)?.find((x) => x.doc.id === d.id);
       if (r) selisih = r.delta === 0 ? 'cocok' : `${r.delta > 0 ? 'lebih' : 'kurang'} ${nilai(l, Math.abs(r.delta))} · sistem ${nilai(l, r.bal - r.delta)}`;
     }
-    return [namaBarang(s, l.item), l.parts.length ? tulisParts(l.parts) : '0', nilai(l, l.base), [selisih, extra].filter(Boolean).join(' · ')];
+    // angka dan satuannya tidak boleh terpisah baris
+    const rapat = (t) => t.replace(/(\d) /g, '$1\u00a0');
+    return [namaBarang(s, l.item), l.parts.length ? rapat(tulisParts(l.parts)) : '0', rapat(nilai(l, l.base)), [selisih, extra].filter(Boolean).join(' · ')];
   });
   const batalkan = () => {
     const isian = { alasan: '' };

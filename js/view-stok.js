@@ -77,8 +77,10 @@ export function viewBarang(s, [id]) {
   const pakai = s.docs.some((d) => d.lines.some((l) => l.item === id)) || s.requests.some((r) => r.lines.some((l) => l.item === id));
   const kartuDi = pilihanKartu.get(id) || pilihanKartu.set(id, { p: lokasi.find((p) => saldoDi(s.buku, id, p.id))?.id || lokasi[0]?.id, batas: 50 }).get(id);
   const rows = kartuStok(s, id, kartuDi.p);
-  const nomor = (r) => h('a', { href: `#/c/${r.id}` }, `#${r.no}`);
-  const angkaKartu = (r) => [r.masuk ? campuran(it, r.masuk) : '', r.keluar ? campuran(it, r.keluar) : '', campuran(it, r.saldo)];
+  const nomor = (r) => h('a', { href: `#/c/${r.id}` }, `#${r.no} · ${tulisHari(r.day)}`);
+  // angka dan satuannya tidak boleh terpisah baris
+  const rapat = (n) => campuran(it, n).replace(/(\d) /g, '$1\u00a0');
+  const angkaKartu = (r) => [r.masuk ? rapat(r.masuk) : '', r.keluar ? rapat(r.keluar) : '', rapat(r.saldo)];
   const KEPALA = ['Tanggal', 'No.', 'Keterangan', 'Masuk', 'Keluar', 'Saldo'];
   const ke = (type) => () => {
     const nama = `catat:${type}`;
@@ -100,7 +102,7 @@ export function viewBarang(s, [id]) {
       field('Lokasi', pilih('kartu-lokasi', kartuDi, 'p', lokasi.map((p) => [p.id, p.name]), () => hooks.render())),
       rows.length ? h('div', {},
         rows.length > kartuDi.batas ? button(`Tampilkan semua (${rows.length} baris)`, () => { kartuDi.batas = rows.length; hooks.render(); }, 'btn--small', { id: 'kartu-semua' }) : null,
-        table(`Kartu stok ${it.name} di ${namaLokasi(s, kartuDi.p)}`, ['Catatan', 'Masuk', 'Keluar', 'Saldo'], rows.slice(-kartuDi.batas).map((r) => [[nomor(r), ` ${tulisHari(r.day)} · ${r.ket}`], ...angkaKartu(r)]), ['lebar', 'angka', 'angka', 'angka']),
+        table(`Kartu stok ${it.name} di ${namaLokasi(s, kartuDi.p)}`, ['Catatan', 'Masuk', 'Keluar', 'Saldo'], rows.slice(-kartuDi.batas).map((r) => [[nomor(r), r.ket], ...angkaKartu(r)]), ['lebar', 'angka', 'angka', 'angka']),
         actions(button('Cetak kartu stok', () => cetak(h('section', { class: 'lembar' }, h('h1', {}, 'Kartu stok'),
           h('p', {}, `${it.name} · kode ${it.code} · ${namaLokasi(s, kartuDi.p)} · dicetak ${tulisHari(app.repo.hariIni())}`),
           h('table', {}, h('thead', {}, h('tr', {}, KEPALA.map((k) => h('th', {}, k)))),
