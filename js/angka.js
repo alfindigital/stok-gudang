@@ -8,7 +8,7 @@ export const MENDUA = 'mendua';
 const POLA_MENDUA = /^[1-9]\d{0,2}[.,]\d{3}$/;
 
 // "0,15" -> 150. "1.500" bisa 1500 atau 1,5, jadi MENDUA kecuali sudah dipilih caranya (impor).
-export function bacaTakaran(teks, cara) {
+export function bacaTakaran(teks, cara, maks = MAKS_ANGKA) {
   let s = String(teks ?? '').trim();
   if (POLA_MENDUA.test(s)) {
     if (cara === 'ribuan') s = s.replace(/[.,]/, '');
@@ -16,10 +16,10 @@ export function bacaTakaran(teks, cara) {
     else return MENDUA;
   }
   if (/^[1-9]\d{0,2}(\.\d{3})+,\d{1,3}$/.test(s)) s = s.replace(/\./g, '');
-  const m = /^(\d{1,9})(?:[.,](\d{1,3}))?$/.exec(s);
+  const m = /^(\d{1,10})(?:[.,](\d{1,3}))?$/.exec(s);
   if (!m) return null;
   const n = Number(m[1]) * 1000 + Number((m[2] || '').padEnd(3, '0'));
-  return n <= MAKS_ANGKA ? n : null;
+  return n <= maks ? n : null;
 }
 
 const kelompok = (s) => String(s).replace(/\B(?=(\d{3})+(?!\d))/g, '.');

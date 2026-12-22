@@ -59,6 +59,7 @@ input[type="file"] { padding: 9px 8px; }
 .centang, .field label.centang { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .hint { color: var(--muted); font-size: .9rem; }
 .note { padding: 8px 10px; border-radius: 6px; background: var(--note-bg); }
+.note a { display: inline-block; min-height: 44px; padding-top: 11px; }
 .problem { padding: 8px 10px; border-radius: 6px; border-left: 6px solid var(--bad); background: var(--bad-bg); color: var(--ink); }
 fieldset { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
 legend { font-weight: 700; padding: 0 4px; }
@@ -103,8 +104,9 @@ summary { min-height: 48px; display: flex; align-items: center; font-weight: 700
 .pokok { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pokok p { margin: 4px 0; font-size: .9rem; color: var(--muted); }
 .pokok strong { display: block; color: var(--ink); font: 700 1.25rem var(--judul); }
-.angka-titip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 4px 12px; margin: 6px 0 0; }
+.angka-titip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px 12px; margin: 6px 0 0; }
 .angka-titip div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+.angka-titip dt { overflow-wrap: normal; }
 .angka-titip dd { margin: 0; font-weight: 700; text-align: right; }
 .kartu-baris h3 a, td a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .kosong { padding: 16px 0; }
@@ -112,7 +114,9 @@ summary { min-height: 48px; display: flex; align-items: center; font-weight: 700
 .tablewrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 caption { text-align: left; color: var(--muted); padding-bottom: 4px; }
-th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { overflow-wrap: normal; }
+td { overflow-wrap: break-word; }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
 .angka { text-align: right; font-variant-numeric: tabular-nums; }
 .lebar { min-width: 90px; }
 @media (max-width: 480px) { table { font-size: .82rem; } th, td { padding: 5px 2px; } .lebar { min-width: 70px; } }

@@ -35,6 +35,8 @@ export function viewHitung(s, [id]) {
         status.textContent = t ? `Tersimpan di draf: ${lengkap(it, bacaJumlah(it, t, { nolBoleh: true }).base)}` : 'Belum dihitung.';
         status.className = 'hint';
       } catch (err) {
+        // angka lama tidak boleh tetap tampak sah: barisnya keluar dari draf sampai isiannya terbaca
+        await app.repo.isiDraf(id, it.id, '').catch(() => {});
         status.textContent = `${jelaskan(err)} Belum masuk draf.`;
         status.className = 'problem';
       }

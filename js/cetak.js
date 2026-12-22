@@ -1,13 +1,18 @@
 // Lembar cetak: berita acara, label titipan, paket hadiah. Nama orang sengaja dibiarkan garis kosong.
 import { h, button, actions, field, teks, section, cetak } from './ui.js';
 import { app, aksi, draf, simpanIsian } from './ctx.js';
-import { lengkap, tulisParts } from './angka.js';
+import { tulisDasar, tulisParts } from './angka.js';
 import { namaLokasi, namaBarang } from './ekspor.js';
 import { tulisHari } from './tanggal.js';
 
 const tabel = (kepala, rows) => h('table', {}, h('thead', {}, h('tr', {}, kepala.map((k) => h('th', {}, k)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c))))));
 const ttd = (...peran) => h('div', { class: 'ttd' }, peran.map((p) => h('div', {}, h('p', {}, p), h('div', { class: 'ttd__ruang' }), h('p', {}, '(................................)'))));
-const jumlah = (s, l) => (s.items.has(l.item) ? `${tulisParts(l.parts)} (${lengkap(s.items.get(l.item), l.base)})` : tulisParts(l.parts));
+// Yang diketik, ditambah total satuan dasar kalau berbeda.
+const jumlah = (s, l) => {
+  const ketik = tulisParts(l.parts);
+  const dasar = s.items.has(l.item) ? tulisDasar(s.items.get(l.item), l.base) : ketik;
+  return ketik === dasar ? ketik : `${ketik} (${dasar})`;
+};
 
 export function cetakBeritaAcara(s, d, c) {
   const lembar = (untuk) => h('section', { class: 'lembar' },

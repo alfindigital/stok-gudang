@@ -83,7 +83,9 @@ export function putar(docs, places) {
     if (d.type === 'pindah' && d.mode === 'kirim' && !diterima.has(d.id)) for (const l of d.lines) jalan.push({ doc: d, item: l.item, base: l.base });
     if (d.type === 'terima') for (const l of d.lines) if (l.kurang) kurang.set(l.item, (kurang.get(l.item) || 0) + l.kurang);
   }
-  return { saldo, riwayat, hutang, titipan, diterima, jalan, kurang, hitungTerakhir };
+  const jalanPer = new Map();
+  for (const j of jalan) jalanPer.set(j.item, (jalanPer.get(j.item) || 0) + j.base);
+  return { saldo, riwayat, hutang, titipan, diterima, jalan, jalanPer, kurang, hitungTerakhir };
 }
 
 const sampai = (rows, titik) => {
@@ -91,11 +93,13 @@ const sampai = (rows, titik) => {
   while (lo < hi) { const m = (lo + hi) >> 1; if (urut(rows[m], titik) <= 0) lo = m + 1; else hi = m; }
   return lo ? rows[lo - 1].bal : 0;
 };
+// Semua pasangan yang bisa terpengaruh sebuah catatan, termasuk setoran.
+export const kunciDoc = (doc) => new Set(doc.lines.flatMap((l) => [pasang(l.item, doc.place), ...(doc.to ? [pasang(l.item, doc.to)] : [])]));
 // Titik pertama yang menjadi (lebih) minus dibanding sebelum perubahan. Catatan rusak yang sudah
 // membuat minus tidak menghalangi catatan yang tidak memperburuknya.
-export function minusBaru(sebelum, sesudah) {
+export function minusBaru(sebelum, sesudah, kunciKunci) {
   for (const [peta, jenis] of [['riwayat', 'stok'], ['hutang', 'setor']]) {
-    const semua = new Set([...sebelum[peta].keys(), ...sesudah[peta].keys()]);
+    const semua = kunciKunci || new Set([...sebelum[peta].keys(), ...sesudah[peta].keys()]);
     for (const k of semua) {
       const a = sebelum[peta].get(k) || [];
       const b = sesudah[peta].get(k) || [];
@@ -118,7 +122,7 @@ export function tersedia(rows, titik) {
 }
 
 export const saldoDi = (buku, item, place) => buku.saldo.get(pasang(item, place)) || 0;
-export const diJalan = (buku, item) => buku.jalan.reduce((a, j) => a + (j.item === item ? j.base : 0), 0);
+export const diJalan = (buku, item) => buku.jalanPer.get(item) || 0;
 export function totalBarang(buku, item, places) {
   let n = diJalan(buku, item);
   for (const p of places.keys()) n += saldoDi(buku, item, p);

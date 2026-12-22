@@ -217,3 +217,50 @@ test('batas: melewati jumlah lokasi ditolak', async () => {
   for (let i = 0; i < 19; i += 1) await x.lokasi(`L${i}`);
   await ditolak(x.lokasi('satu lagi'), /Batas 20/);
 });
+
+test('ubah barang dari tab basi ditolak di dalam transaksi', async () => {
+  const x = await siapkan();
+  const a = await x.barang({ name: 'A' });
+  const lihat = JSON.stringify(a);
+  await x.repo.simpanBarang({ ...a, name: 'A baru', min: '' });
+  await ditolak(x.repo.simpanBarang({ ...a, note: 'dari tab lama', min: '', lihat }), /berubah di tab lain/);
+});
+
+test('impor dobel tanpa kode dan tanpa stok tidak menggandakan barang; kode setengah ditulis ditolak', async () => {
+  const x = await siapkan();
+  const r = rencanaImpor('nama,satuan dasar\nPaku,kg\n', await x.s());
+  const key = x.kunci();
+  await Promise.all([x.repo.impor(r, key), x.repo.impor(r, key)]);
+  assert.equal((await x.s()).items.size, 1);
+  const q = rencanaImpor('kode,nama,satuan dasar,jumlah,batas minimum\nZ1,Lem,buah,1,\n,Lem,buah,2,\nZ1,Lem,buah,1,9\n', await x.s());
+  assert.deepEqual(q.galat.map((g) => g.no), [3, 4]);
+});
+
+test('arsip barang ditolak selama ada penjualan gerai belum disetor', async () => {
+  const x = await siapkan();
+  const g = await x.lokasi('G', 'titipan');
+  const a = await x.barang({ name: 'A' });
+  await x.catat('masuk', [[a, '1']], { place: g.id });
+  await x.catat('lapor', [[a, '1', { aksi: 'jual' }]], { place: g.id });
+  await ditolak(x.repo.arsipBarang(a.id, true), /belum disetor/);
+});
+
+test('setoran bertanggal sebelum penjualannya ditolak', async () => {
+  const x = await siapkan();
+  const g = await x.lokasi('G', 'titipan');
+  const a = await x.barang({ name: 'A' });
+  await x.catat('masuk', [[a, '5']], { place: g.id, day: t(1) });
+  await x.catat('lapor', [[a, '2', { aksi: 'jual' }]], { place: g.id, day: t(5) });
+  await ditolak(x.repo.setor({ key: x.kunci(), place: g.id, day: t(3), lines: [{ item: a.id, text: '1' }] }), /melebihi yang sudah terjual pada 3|melebihi yang sudah terjual/);
+});
+
+test('stok besar tetap bisa diekspor lalu diimpor', async () => {
+  const x = await siapkan();
+  const a = await x.barang({ name: 'Pasir' });
+  for (let i = 0; i < 3; i += 1) await x.catat('masuk', [[a, '9000000']]);
+  const y = await siapkan();
+  const r = rencanaImpor(csvStok(await x.s()), await y.s());
+  assert.deepEqual(r.galat, []);
+  await y.repo.impor(r, y.kunci());
+  assert.equal([...(await y.s()).buku.saldo.values()][0], 27000000000);
+});

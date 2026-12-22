@@ -54,13 +54,16 @@ export function rencanaImpor(teks, s, cara = '') {
       if (v.kode && kodeAda.has(kunci(v.kode))) salah(`Kode ${v.kode} sudah ada (${kodeAda.get(kunci(v.kode)).name}). Tidak ditimpa.`);
       if (!v.kode && namaAda.has(kunci(v.nama))) salah(`Barang "${v.nama}" sudah ada. Tidak ditimpa.`);
       if (!x) {
+        if ([...items.values()].some((o) => kunci(o.name) === kunci(v.nama) && (!v.kode || !o.code))) salah(`Nama "${v.nama}" sama dengan baris di atas, tapi kodenya hanya ditulis di salah satu. Samakan kodenya.`);
         x = { ...susunBarang({ code: v.kode, name: v.nama, cat: v.kategori, base: v['satuan dasar'], whole: utuhTeks === 'ya', min: v['batas minimum'], note: v.catatan,
           units: [2, 3, 4].map((i) => ({ name: v[`satuan ${i}`], size: v[`isi ${i}`] })) }, cara), stok: [] };
         baru = true;
       } else {
         const beda = (v.nama && kunci(v.nama) !== kunci(x.name)) || (v['satuan dasar'] && kunci(v['satuan dasar']) !== kunci(x.base))
+          || (v.kategori && rapikan(v.kategori, 40) !== x.cat) || (utuhTeks && (utuhTeks === 'ya') !== x.whole)
+          || (v.catatan && rapikan(v.catatan, 200) !== x.note) || (v['batas minimum'] && bacaAngkaAtauGabung(x, v['batas minimum'], cara) !== x.min)
           || [2, 3, 4].some((i) => v[`satuan ${i}`] && !x.units.some((u) => kunci(u.name) === kunci(v[`satuan ${i}`]) && u.size === bacaTakaran(v[`isi ${i}`], cara)));
-        if (beda) salah(`Kode atau nama sama dengan baris di atas, tapi nama, satuan, atau isinya berbeda.`);
+        if (beda) salah(`Kode atau nama sama dengan baris di atas, tapi keterangan barangnya (nama, satuan, isi, minimum, atau lainnya) berbeda.`);
       }
       let stok = null, lokasiBaru = null;
       const n = v.jumlah ? bacaAngkaAtauGabung(x, v.jumlah, cara) : 0;

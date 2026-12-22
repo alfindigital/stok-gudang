@@ -1,5 +1,5 @@
 // Memeriksa isian barang. Dipakai formulir barang dan impor, supaya aturannya satu.
-import { tolak, bacaTakaran, bacaJumlah, kunci, saranMendua, MENDUA } from './angka.js';
+import { tolak, bacaTakaran, bacaJumlah, kunci, saranMendua, MENDUA, MAKS_BASIS } from './angka.js';
 import { rapikan } from './teks.js';
 
 const namaSatuan = (nm) => {
@@ -36,7 +36,7 @@ export function susunBarang(f, cara) {
 // Satu angka (boleh memakai pilihan cara) atau gabungan satuan.
 export function bacaAngkaAtauGabung(item, teks, cara) {
   if (/^\d[\d.,]*$/.test(teks)) {
-    const n = bacaTakaran(teks, cara);
+    const n = bacaTakaran(teks, cara, MAKS_BASIS);
     if (n === MENDUA) tolak(saranMendua(teks));
     if (n === null) tolak(`"${teks}" bukan angka yang bisa dipakai.`);
     if (item.whole && n % 1000) tolak(`${item.name} dihitung utuh, tidak bisa pecahan.`);

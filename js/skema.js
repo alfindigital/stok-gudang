@@ -33,7 +33,7 @@ const time = int(0, 8640000000000000);
 const jml = int(0, MAKS_BASIS);
 const part = (v) => {
   if (!Array.isArray(v) || v.length !== 3) bad();
-  return [str(20, 1)(v[0]), int(1, MAKS_ANGKA)(v[1]), int(0, MAKS_ANGKA)(v[2])];
+  return [str(20, 1)(v[0]), int(1, MAKS_ANGKA)(v[1]), int(0, MAKS_BASIS)(v[2])];
 };
 const parts = list(part, 12);
 // base harus cocok dengan rinciannya
@@ -82,6 +82,7 @@ export const KV = {
   hilang: int(0, 1e12),
   kartu: str(300),
   mulai: bool,
+  impor: str(80),
 };
 export function sah(store, v) {
   try { return RECORDS[store](v); } catch { return null; }
@@ -147,7 +148,11 @@ export function bacaCadangan(obj) {
     if (obj.data.kv[k] === undefined) continue;
     try { data.kv[k] = check(obj.data.kv[k]); } catch { return gagal(`Pengaturan ${k} rusak.`); }
   }
-  if (!data.places.length) return gagal('Cadangan tidak punya satu lokasi pun.');
+  const membawaRusak = Array.isArray(obj.rusak) && obj.rusak.length > 0;
+  if (!data.places.length) {
+    if (!membawaRusak) return gagal('Cadangan tidak punya satu lokasi pun.');
+    data.places.push({ id: 'toko', name: 'Toko', type: 'toko', arch: false });
+  }
   const kode = data.items.map((i) => kunci(i.code));
   if (new Set(kode).size !== kode.length) return gagal('Ada kode barang kembar.');
   if (lepaskanYatim(structuredClone(data)).length) return gagal('Ada catatan yang menunjuk barang atau lokasi yang tidak ada.');

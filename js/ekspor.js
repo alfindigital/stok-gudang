@@ -65,7 +65,7 @@ export function ketKartu(s, d, placeId) {
 }
 // Baris kartu stok satu barang di satu lokasi.
 export const kartuStok = (s, item, place) => (s.buku.riwayat.get(pasang(item, place)) || []).map((r) => ({
-  day: r.day, no: r.no, ket: ketKartu(s, r.doc, place), masuk: r.delta > 0 ? r.delta : 0, keluar: r.delta < 0 ? -r.delta : 0, saldo: r.bal, hitung: r.doc.type === 'hitung',
+  day: r.day, no: r.no, id: r.doc.id, ket: ketKartu(s, r.doc, place), masuk: r.delta > 0 ? r.delta : 0, keluar: r.delta < 0 ? -r.delta : 0, saldo: r.bal, hitung: r.doc.type === 'hitung',
 }));
 export function csvKartu(s, pasangan) {
   const rows = [['kode', 'nama', 'lokasi', 'tanggal', 'nomor', 'keterangan', 'masuk', 'keluar', 'saldo', 'satuan dasar']];

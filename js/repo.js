@@ -1,10 +1,10 @@
 // Semua operasi. Tiap perubahan satu transaksi basis data, dan saldo diperiksa di dalam transaksi itu,
 // jadi dua tab tidak bisa membuat stok minus. Catatan tidak pernah dihapus, hanya ditandai batal.
-import { tolak, bacaJumlah, hitungBasis, kunci, campuran, tulisDasar, lengkap, MAKS_BASIS } from './angka.js';
+import { tolak, bacaJumlah, hitungBasis, kunci, campuran, lengkap, MAKS_BASIS } from './angka.js';
 import { susunBarang } from './barang.js';
 import { hariDari, hariSah, tulisHari } from './tanggal.js';
 import { rapikan } from './teks.js';
-import { putar, pasang, urut, sentuhan, gerak, minusBaru, tersedia, saldoDi, diJalan } from './buku.js';
+import { putar, pasang, urut, sentuhan, gerak, minusBaru, kunciDoc, tersedia, saldoDi, diJalan } from './buku.js';
 import { STORES, KV, BATAS, APP, VERSI_CADANGAN, TIPE_LOKASI, sah, bacaCadangan, lepaskanYatim, tandaDari, pasanganCuriga } from './skema.js';
 
 export function idBaru() {
@@ -122,8 +122,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     const it = s.items.get(m.item);
     const p = s.places.get(m.place);
     if (m.jenis === 'setor') {
-      const t = s.buku.titipan.get(pasang(m.item, m.place));
-      return `Setoran melebihi yang belum disetor: ${it.name} di ${p.name}. Belum disetor ${tulisDasar(it, Math.max(0, (t?.jual || 0) - (t?.setor || 0)))} (dihitung sampai ${tulisHari(m.day)}).`;
+      return `Setoran ${it.name} di ${p.name} jadi melebihi yang sudah terjual pada ${tulisHari(m.day)}. Pakai tanggal sesudah laporan penjualannya.`;
     }
     const diminta = gerak(doc).reduce((a, g) => a + (g.item === m.item && g.place === m.place && g.delta < 0 ? -g.delta : 0), 0);
     const ada = tersedia(s.buku.riwayat.get(pasang(m.item, m.place)), doc);
@@ -142,7 +141,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       }
     }
     const sesudah = putar([...s.docs, doc], s.places);
-    const m = minusBaru(s.buku, sesudah);
+    const m = minusBaru(s.buku, sesudah, kunciDoc(doc));
     if (m) tolak(pesanMinus(s, doc, m));
     for (const k of sentuhan(doc)) if ((sesudah.saldo.get(k) || 0) > MAKS_BASIS) tolak('Jumlah stoknya terlalu besar.');
     if (!sah('docs', doc)) tolak('Isian belum benar.');
@@ -238,6 +237,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (kembar) tolak(`Kode ${code} sudah dipakai ${kembar.name}.`);
       const { base, whole } = x;
       const next = { id: lama?.id || newId(), ...x, code, arch: lama?.arch || false };
+      if (lama && f.lihat !== undefined && f.lihat !== JSON.stringify(lama)) tolak('Barang ini berubah di tab lain sesudah kamu mulai mengisi. Muat ulang isian dulu.');
       if (lama) {
         const dipakai = s.docs.filter((d) => d.lines.some((l) => l.item === lama.id));
         if (dipakai.length && kunci(base) !== kunci(lama.base)) tolak('Satuan dasar tidak bisa diganti karena barang ini sudah punya catatan.');
@@ -260,6 +260,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       const it = s.items.get(id) || tolak('Barang ini sudah tidak ada.');
       if (arch) {
         for (const p of s.places.values()) if (saldoDi(s.buku, id, p.id)) tolak(`Belum bisa diarsipkan: di ${p.name} masih ada ${lengkap(it, saldoDi(s.buku, id, p.id))}.`);
+        for (const [k, c] of s.buku.titipan) if (k.startsWith(`${id}|`) && c.jual > c.setor) tolak(`Belum bisa diarsipkan: masih ada penjualan belum disetor di ${s.places.get(k.split('|')[1]).name}.`);
         if (diJalan(s.buku, id)) tolak(`Belum bisa diarsipkan: masih ada ${lengkap(it, diJalan(s.buku, id))} di jalan.`);
       }
       await t.put('items', { ...it, arch: !!arch });
@@ -352,6 +353,8 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
       if (doc.type === 'pindah' && s.buku.diterima.has(id)) tolak(`Pengiriman ini sudah diterima. Batalkan dulu penerimaannya (#${s.buku.diterima.get(id).no}).`);
       for (const l of doc.lines) barangAktif(s, l.item);
       lokasiAktif(s, doc.place);
+      // membatalkan penerimaan mengembalikan barang ke status di jalan dari lokasi asal
+      if (doc.type === 'terima') lokasiAktif(s, s.docs.find((d) => d.id === doc.ref).place);
       if (doc.to) lokasiAktif(s, doc.to);
       for (const k of sentuhan(doc)) {
         const c = s.buku.hitungTerakhir.get(k);
@@ -361,7 +364,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
         }
       }
       const sisa = s.docs.filter((d) => d.id !== id);
-      const m = minusBaru(s.buku, putar(sisa, s.places));
+      const m = minusBaru(s.buku, putar(sisa, s.places), kunciDoc(doc));
       if (m) {
         const it = s.items.get(m.item);
         const p = s.places.get(m.place);
@@ -468,7 +471,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
     // ---------- impor ----------
     // Barang baru dan stok awalnya, satu transaksi. rencana dari js/impor.js.
     impor: (rencana, key) => tulis(async (t, s) => {
-      if (s.docs.some((d) => d.id === `${key}-0`)) return { tetap: true, hasil: { sudah: true, barang: 0 } };
+      if (s.kv.impor === key) return { tetap: true, hasil: { sudah: true, barang: 0 } };
       if (s.items.size + rencana.items.length > BATAS.barang) tolak(`Impor ini melewati batas ${BATAS.barang.toLocaleString('id')} barang.`);
       if (s.places.size + rencana.places.filter((p) => ![...s.places.values()].some((q) => kunci(q.name) === kunci(p.name))).length > BATAS.lokasi) tolak(`Impor ini melewati batas ${BATAS.lokasi} lokasi.`);
       const kode = new Set([...s.items.values()].map((i) => kunci(i.code)));
@@ -520,6 +523,7 @@ export function createRepo({ db, now = Date.now, newId = idBaru, onChange = () =
         }
       }
       await setKv(t, 'counter', no);
+      await setKv(t, 'impor', key);
       return { hasil: { sudah: false, barang: rencana.items.length } };
     }),
 

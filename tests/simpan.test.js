@@ -173,3 +173,16 @@ test('draf hitung yang sudah disimpan tab lain tidak disimpan dua kali', async (
   assert.equal(p.sudah !== q.sudah, true);
   assert.equal((await x.s()).docs.length, 1);
 });
+
+test('satu-satunya lokasi rusak: cadangan sendiri tetap bisa dipulihkan', async () => {
+  const x = await siapkan();
+  const a = await x.barang({ name: 'A' });
+  await x.catat('masuk', [[a, '1']]);
+  x.db.data.get('places').set('toko', { id: 'toko' });
+  x.db.data.get('kv').set('rev', { k: 'rev', v: 77 });
+  const file = JSON.parse(JSON.stringify(await x.repo.cadangan()));
+  const y = await siapkan();
+  await y.repo.pulihkan(file);
+  const s = await y.s();
+  assert.deepEqual([s.places.size, s.items.size, s.kv.hilang > 0], [1, 1, true]);
+});

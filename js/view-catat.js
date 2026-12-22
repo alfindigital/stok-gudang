@@ -106,9 +106,24 @@ export function viewForm(s, [type, itemId]) {
       tujuanGerai ? field('Tanggal kembali (boleh kosong)', teks('kembali', d, 'due', { type: 'date' }), 'Sisa titipan yang lewat tanggal ini akan ditandai.') : null,
       daftarBaris(s, d.lines, { place: d.place, ket: type === 'pindah' ? 'Keterangan baris (boleh kosong, mis. berat dan kadar)' : '' }),
       isianTanggal(d),
+      catatanHitung(s, d),
       field('Keterangan (boleh kosong)', teks('ket', d, 'note', { maxlength: '200' }))),
     actions(button('Buang isian ini', () => { buangDraf(nama); pergi('#/catat'); }, 'btn--small', { id: 'buang-isian' })),
   ];
+}
+
+// Catatan bertanggal sama dengan hitung fisik selalu dianggap terjadi sesudahnya: katakan sebelum disimpan.
+function catatanHitung(s, d) {
+  const el = h('p', { class: 'note', hidden: true });
+  const cek = () => {
+    const hari = d.day || app.repo.hariIni();
+    const kena = d.lines.filter((l) => [d.place, d.to].some((p) => s.buku.hitungTerakhir.get(`${l.item}|${p}`)?.day === hari));
+    el.hidden = !kena.length;
+    el.textContent = kena.length ? `Sudah dihitung fisik pada tanggal ini: ${[...new Set(kena.map((l) => namaBarang(s, l.item)))].join(', ')}. Catatan ini dianggap terjadi SESUDAH hitungan. Kalau kejadiannya sebelum dihitung, jangan dicatat lagi: hitungan sudah mencakupnya.` : '';
+  };
+  cek();
+  queueMicrotask(() => document.getElementById('tanggal')?.addEventListener('change', cek));
+  return el;
 }
 
 export function viewPaket(s) {
@@ -134,7 +149,7 @@ export function viewPaket(s) {
     formulir(async () => {
       if (!/^\d{1,4}$/.test(d.n.trim())) tolak('Isi jumlah paket, misalnya 30.');
       const hasil = await app.repo.catat({ key: d.key, type: 'keluar', day: d.day, note: d.note, place: d.place,
-        paket: { n: Number(d.n.trim()), label: d.label, isi: d.lines.map((l) => ({ item: l.item, text: l.text })) } });
+        paket: { n: Number(d.n.trim()), label: d.label, isi: d.lines.map((l) => ({ item: l.item, text: l.text, lihat: s.items.has(l.item) ? lihatBasis(s.items.get(l.item), l.text) : undefined })) } });
       buangDraf('paket');
       tersimpan(hasil);
     }, 'Catat paket keluar',
@@ -179,7 +194,7 @@ export function viewDoc(s, [id]) {
     let selisih = '';
     if (d.type === 'hitung' && !d.void) {
       const r = s.buku.riwayat.get(`${l.item}|${d.place}`)?.find((x) => x.doc.id === d.id);
-      if (r) selisih = r.delta === 0 ? 'cocok' : `${r.delta > 0 ? 'lebih' : 'kurang'} ${nilai(l, Math.abs(r.delta))} (sistem ${nilai(l, r.bal - r.delta)})`;
+      if (r) selisih = r.delta === 0 ? 'cocok' : `${r.delta > 0 ? 'lebih' : 'kurang'} ${nilai(l, Math.abs(r.delta))} · sistem ${nilai(l, r.bal - r.delta)}`;
     }
     return [namaBarang(s, l.item), l.parts.length ? tulisParts(l.parts) : '0', nilai(l, l.base), [selisih, extra].filter(Boolean).join(' · ')];
   });

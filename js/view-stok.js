@@ -77,8 +77,8 @@ export function viewBarang(s, [id]) {
   const pakai = s.docs.some((d) => d.lines.some((l) => l.item === id)) || s.requests.some((r) => r.lines.some((l) => l.item === id));
   const kartuDi = pilihanKartu.get(id) || pilihanKartu.set(id, { p: lokasi.find((p) => saldoDi(s.buku, id, p.id))?.id || lokasi[0]?.id, batas: 50 }).get(id);
   const rows = kartuStok(s, id, kartuDi.p);
-  const baris = (r) => [tulisHari(r.day), h('a', { href: `#/c/${s.docs.find((d) => d.no === r.no)?.id}`, class: 'nomor' }, `#${r.no}`), r.ket,
-    r.masuk ? campuran(it, r.masuk) : '', r.keluar ? campuran(it, r.keluar) : '', campuran(it, r.saldo)];
+  const nomor = (r) => h('a', { href: `#/c/${r.id}` }, `#${r.no}`);
+  const angkaKartu = (r) => [r.masuk ? campuran(it, r.masuk) : '', r.keluar ? campuran(it, r.keluar) : '', campuran(it, r.saldo)];
   const KEPALA = ['Tanggal', 'No.', 'Keterangan', 'Masuk', 'Keluar', 'Saldo'];
   const ke = (type) => () => {
     const nama = `catat:${type}`;
@@ -100,7 +100,7 @@ export function viewBarang(s, [id]) {
       field('Lokasi', pilih('kartu-lokasi', kartuDi, 'p', lokasi.map((p) => [p.id, p.name]), () => hooks.render())),
       rows.length ? h('div', {},
         rows.length > kartuDi.batas ? button(`Tampilkan semua (${rows.length} baris)`, () => { kartuDi.batas = rows.length; hooks.render(); }, 'btn--small', { id: 'kartu-semua' }) : null,
-        table(`Kartu stok ${it.name} di ${namaLokasi(s, kartuDi.p)}`, KEPALA, rows.slice(-kartuDi.batas).map(baris), ['', '', 'lebar', 'angka', 'angka', 'angka']),
+        table(`Kartu stok ${it.name} di ${namaLokasi(s, kartuDi.p)}`, ['Catatan', 'Masuk', 'Keluar', 'Saldo'], rows.slice(-kartuDi.batas).map((r) => [[nomor(r), ` ${tulisHari(r.day)} · ${r.ket}`], ...angkaKartu(r)]), ['lebar', 'angka', 'angka', 'angka']),
         actions(button('Cetak kartu stok', () => cetak(h('section', { class: 'lembar' }, h('h1', {}, 'Kartu stok'),
           h('p', {}, `${it.name} · kode ${it.code} · ${namaLokasi(s, kartuDi.p)} · dicetak ${tulisHari(app.repo.hariIni())}`),
           h('table', {}, h('thead', {}, h('tr', {}, KEPALA.map((k) => h('th', {}, k)))),
@@ -126,9 +126,10 @@ export function viewFormBarang(s, [id]) {
   if (id && !it) return [judul('Barang tidak ada'), link('Ke Stok', '#/', 'btn--primary')];
   const nama = `barang:${id || 'baru'}`;
   const kini = awalBarang(it);
-  let d = draf(nama, () => ({ ...kini, dasar: kini }));
+  const asal = it ? JSON.stringify(it) : '';
+  let d = draf(nama, () => ({ ...kini, dasar: kini, asal }));
   // isian yang belum disentuh mengikuti data terbaru
-  if (Object.keys(kini).every((k) => d[k] === d.dasar[k])) d = gantiDraf(nama, { ...kini, dasar: kini });
+  if (Object.keys(kini).every((k) => d[k] === d.dasar[k])) d = gantiDraf(nama, { ...kini, dasar: kini, asal });
   const basi = Object.keys(kini).some((k) => kini[k] !== d.dasar[k]);
   const pesan = h('p', { class: 'problem', role: 'alert', hidden: true });
   let sibuk = false;
@@ -139,7 +140,7 @@ export function viewFormBarang(s, [id]) {
     pesan.hidden = true;
     try {
       if (basi) throw new Error('Barang ini berubah di tab lain sesudah kamu mulai mengisi. Muat ulang isian dulu.');
-      const x = await dalamDialog(() => app.repo.simpanBarang({ id, code: d.code, name: d.name, cat: d.cat, base: d.base, whole: d.whole, min: d.min, note: d.note,
+      const x = await dalamDialog(() => app.repo.simpanBarang({ id, lihat: id ? d.asal : undefined, code: d.code, name: d.name, cat: d.cat, base: d.base, whole: d.whole, min: d.min, note: d.note,
         units: [1, 2, 3].map((i) => ({ name: d[`n${i}`], size: d[`s${i}`] })) }));
       buangDraf(nama);
       hooks.kabar(`${x.name} tersimpan.`);
