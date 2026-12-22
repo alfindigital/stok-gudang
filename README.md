@@ -2,7 +2,7 @@
 
 Catatan stok untuk toko dan gudang kecil, termasuk toko bangunan. Berjalan di browser, di satu perangkat, tanpa server dan tanpa akun.
 
-**Coba langsung:** DEMO_URL
+**Coba langsung:** https://stok-gudang.pages.dev
 
 Aplikasi ini hanya mencatat jumlah barang. Tidak ada harga atau uang di dalamnya.
 Aplikasi ini bukan pembukuan pajak dan tidak menghitung nilai persediaan.
